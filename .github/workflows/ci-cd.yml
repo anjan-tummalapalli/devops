@@ -116,7 +116,7 @@ jobs:
 
       - name: Setup pnpm
         if: needs.detect.outputs.node_pm == 'pnpm'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
