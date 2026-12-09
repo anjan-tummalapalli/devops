@@ -1,6 +1,6 @@
 # Multi-stage, hardened production Dockerfile
 # Adjust the builder stage for your stack (Node.js, Python, Java, Go, .NET)
-FROM alpine:3.20 AS base
+FROM alpine:3.25 AS base
 
 # Create non-root user matching k8s/02-deployment.yaml (UID/GID 10001)
 RUN addgroup -g 10001 -S appgroup \
