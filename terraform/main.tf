@@ -101,7 +101,7 @@ module "eks" {
 # 4. Amazon S3 Module (Deployment Artifacts Bucket)
 module "s3_deploy_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~> 4.0"
+  version = "~> 5.18"
 
   bucket = var.s3_bucket_name
 
