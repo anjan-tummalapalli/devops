@@ -54,7 +54,7 @@ module "ecr" {
 # 2. VPC Module
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.0"
+  version = "~> 6.9"
 
   name = "${var.cluster_name}-vpc"
   cidr = var.vpc_cidr
