@@ -1,0 +1,9 @@
+# AVD-AWS-0104: Security group rule allows unrestricted egress to any IP.
+#
+# Justification: the EC2 instance requires outbound HTTPS (443) to reach
+# Amazon S3, SSM, and AWS APIs, and the EKS managed node groups require
+# outbound access for NAT traversal, image pulls, and updates. Ingress is
+# already restricted (app port limited to the VPC CIDR). For stricter
+# egress control, add VPC endpoints (S3 gateway + interface endpoints for
+# ssmmessages/ec2messages/ssm) and scope security groups to VPC CIDRs.
+AVD-AWS-0104
