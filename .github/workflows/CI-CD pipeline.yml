@@ -20,6 +20,9 @@ env:
   ECS_CLUSTER: my-ecs-cluster
   S3_DEPLOY_BUCKET: my-app-deploy-bucket
   EC2_INSTANCE_ID: i-0123456789abcdef0
+  EC2_APP_DIR: /opt/my-app
+  EC2_SERVICE_NAME: my-app
+  EC2_APP_PORT: "8080"
 
 jobs:
   detect:
@@ -293,7 +296,7 @@ jobs:
       needs.detect.outputs.app_type == 'python' ||
       needs.detect.outputs.app_type == 'nodejs'
     runs-on: ubuntu-latest
-    environment: production
+    environment: development
 
     steps:
       - name: Checkout source code
@@ -358,7 +361,7 @@ jobs:
       needs.detect.outputs.app_type == 'java-maven' ||
       needs.detect.outputs.app_type == 'java-gradle'
     runs-on: ubuntu-latest
-    environment: production
+    environment: development
 
     steps:
       - name: Download Java artifact
@@ -439,7 +442,7 @@ jobs:
     needs: [detect, build-and-push-ecr]
     if: needs.detect.outputs.has_docker == 'true' && needs.build-and-push-ecr.result == 'success'
     runs-on: ubuntu-latest
-    environment: production
+    environment: development
 
     steps:
       - name: Checkout source code
@@ -475,6 +478,185 @@ jobs:
             -n "${{ env.EKS_NAMESPACE }}" \
             --timeout=5m
 
+  deploy-to-ec2:
+    name: Deploy Node.js app to EC2 (standalone)
+    needs: [detect, build]
+    if: needs.detect.outputs.app_type == 'nodejs'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.1
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_EC2_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install dependencies and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install
+            pm=pnpm
+          elif [ -f yarn.lock ]; then
+            npm install -g yarn
+            yarn install
+            pm=yarn
+          else
+            npm install
+            pm=npm
+          fi
+          npm run build
+          echo "pm=$pm" >> "$GITHUB_ENV"
+
+      - name: Package production artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reinstall production-only dependencies so devDependencies
+          # and build tooling are not shipped to the instance
+          rm -rf node_modules
+          case "${pm:-npm}" in
+            pnpm) pnpm install --prod --frozen-lockfile ;;
+            yarn) yarn install --production --frozen-lockfile ;;
+            *)    npm ci --omit=dev || npm install --omit=dev ;;
+          esac
+          tar -czf app.tar.gz \
+            --exclude=.git \
+            --exclude=.github \
+            --exclude=.terraform \
+            --exclude=node_modules/.cache \
+            --exclude=terraform \
+            --exclude=k8s \
+            --exclude=helm \
+            --exclude=gitops \
+            --exclude=policies \
+            --exclude=monitoring \
+            --exclude=tests \
+            .
+          ls -lh app.tar.gz
+
+      - name: Upload artifact to S3
+        run: |
+          aws s3 cp app.tar.gz \
+            "s3://${{ env.S3_DEPLOY_BUCKET }}/${{ github.sha }}/app.tar.gz"
+
+      - name: Deploy through AWS SSM
+        id: ssm-deploy
+        run: |
+          set -euo pipefail
+
+          # Remote script: extract artifact, ensure Node.js runtime,
+          # create a systemd service, and restart it
+          cat > /tmp/remote-deploy.sh <<'REMOTE_EOF'
+          set -euo pipefail
+          APP_DIR="__APP_DIR__"
+          SERVICE="__SERVICE__"
+          PORT="__PORT__"
+          S3_URI="__S3_URI__"
+
+          aws s3 cp "$S3_URI" /tmp/app.tar.gz
+          mkdir -p "$APP_DIR"
+          tar -xzf /tmp/app.tar.gz -C "$APP_DIR"
+          rm -f /tmp/app.tar.gz
+
+          # Install Node.js runtime if missing (Amazon Linux 2023 / AL2 / Debian)
+          if ! command -v node >/dev/null 2>&1; then
+            if command -v dnf >/dev/null 2>&1; then
+              dnf install -y nodejs npm
+            elif command -v yum >/dev/null 2>&1; then
+              yum install -y nodejs npm
+            elif command -v apt-get >/dev/null 2>&1; then
+              apt-get update -y && apt-get install -y nodejs npm
+            fi
+          fi
+
+          id -u appuser >/dev/null 2>&1 || useradd -r -s /sbin/nologin appuser
+          chown -R appuser:appuser "$APP_DIR"
+
+          NODE_BIN=$(command -v node)
+          NPM_BIN=$(command -v npm || true)
+
+          cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
+          [Unit]
+          Description=Node.js application ${SERVICE}
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=appuser
+          WorkingDirectory=${APP_DIR}
+          ExecStart=${NPM_BIN:-/usr/bin/npm} start
+          Restart=always
+          RestartSec=5
+          Environment=NODE_ENV=production
+          Environment=PORT=${PORT}
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+
+          systemctl daemon-reload
+          systemctl enable "$SERVICE"
+          systemctl restart "$SERVICE"
+          sleep 2
+          systemctl --no-pager status "$SERVICE" --lines=0 || true
+          REMOTE_EOF
+
+          sed -i \
+            -e "s|__APP_DIR__|${EC2_APP_DIR}|g" \
+            -e "s|__SERVICE__|${EC2_SERVICE_NAME}|g" \
+            -e "s|__PORT__|${EC2_APP_PORT}|g" \
+            -e "s|__S3_URI__|s3://${S3_DEPLOY_BUCKET}/${GITHUB_SHA}/app.tar.gz|g" \
+            /tmp/remote-deploy.sh
+
+          B64_SCRIPT=$(base64 < /tmp/remote-deploy.sh | tr -d '\n')
+
+          COMMAND_ID=$(aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --targets "Key=instanceids,Values=${EC2_INSTANCE_ID}" \
+            --parameters "{\"commands\":[\"echo ${B64_SCRIPT} | base64 -d | bash\"]}" \
+            --comment "Deploy Node.js app ${GITHUB_SHA} to EC2" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+          echo "SSM command $COMMAND_ID sent to $EC2_INSTANCE_ID"
+
+          # Wait for the command to finish and surface failures
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || echo "Pending")
+            case "$STATUS" in
+              Success) echo "Deploy succeeded on EC2"; exit 0 ;;
+              Failed|TimedOut|Cancelled)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
+                  --output json
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for SSM command $COMMAND_ID"
+          exit 1
+
   notify-failure:
     name: Send failure email notification
     needs:
@@ -485,6 +667,7 @@ jobs:
       - deploy-to-eks
       - deploy-container-to-ecs
       - deploy-jar-to-ec2
+      - deploy-to-ec2
     if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
 
@@ -515,3 +698,4 @@ jobs:
             - deploy-to-eks: ${{ needs.deploy-to-eks.result }}
             - deploy-container-to-ecs: ${{ needs.deploy-container-to-ecs.result }}
             - deploy-jar-to-ec2: ${{ needs.deploy-jar-to-ec2.result }}
+            - deploy-to-ec2: ${{ needs.deploy-to-ec2.result }}

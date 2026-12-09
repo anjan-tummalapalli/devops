@@ -59,7 +59,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 3. **`unsupported`**: Fails with a clear message if `app_type == 'unknown'`.
 4. **`build-and-push-ecr`**: When `Dockerfile` is present and builds succeed, authenticates to AWS via OIDC, logs in to Amazon ECR, and pushes images tagged with `${{ github.sha }}` and `latest`.
 5. **`deploy-to-eks`**: Updates `kubeconfig` for the target EKS cluster, applies manifests from `k8s/` or `manifests/` if present, updates the deployment container image, and waits for `kubectl rollout status`.
-6. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS) and `deploy-jar-to-ec2` (S3 + AWS SSM) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml).
+6. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS), `deploy-jar-to-ec2` (S3 + AWS SSM), and `deploy-to-ec2` (standalone Node.js on EC2 via S3 + systemd, no containers) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml).
 7. **`notify-failure`**: Runs whenever any build or deployment job fails (`always() && contains(needs.*.result, 'failure')`) and sends an email alert via SMTP with the branch, commit, run link, and per-job status breakdown.
 
 ## DevOps Tools & Configurations
@@ -147,11 +147,45 @@ Static code analysis and quality gate settings are configured in [`sonar-project
 
 > **Note**: [`sonar-project.properties`](sonar-project.properties) currently has initial placeholder keys at lines 1–5 followed by the SonarCloud overrides on lines 8–29 (the later values take precedence).
 
+## EC2 Standalone Deployment (`deploy-to-ec2`)
+
+The `deploy-to-ec2` job deploys Node.js applications to a single EC2 instance **without containers** — the app runs directly on the host under a systemd service. It triggers when `app_type == 'nodejs'` and runs in parallel with the container-based EKS/ECS deploy jobs. Deployment uses AWS SSM (`AWS-RunShellScript`) — no SSH keys or open management ports are required.
+
+### Flow
+
+1. **Build**: Checks out the repo, installs dependencies (`npm`/`yarn`/`pnpm` based on the lockfile), and runs `npm run build`.
+2. **Package**: Reinstalls production-only dependencies (`--omit=dev` / `--production` / `--prod`) so dev tooling is not shipped, then creates `app.tar.gz`.
+3. **Upload**: Copies the tarball to `s3://<S3_DEPLOY_BUCKET>/<commit-sha>/app.tar.gz`.
+4. **Deploy via SSM**: Sends a script to `EC2_INSTANCE_ID` that:
+   - Downloads and extracts the artifact to `EC2_APP_DIR` (`/opt/my-app`)
+   - Installs the Node.js runtime via `dnf`/`yum`/`apt-get` if missing
+   - Creates an unprivileged `appuser` and a systemd unit (`EC2_SERVICE_NAME`) running `npm start` with `NODE_ENV=production` and `PORT=EC2_APP_PORT`
+   - Enables and restarts the service, then reports status
+5. **Verify**: Polls the SSM command for up to 10 minutes and fails the workflow if the remote script fails.
+
+### EC2 Instance Prerequisites
+
+- **SSM agent** running (included in Amazon Linux 2023 / Ubuntu AMIs)
+- **Instance profile IAM role** with `AmazonSSMManagedInstanceCore` plus `s3:GetObject` on `S3_DEPLOY_BUCKET`
+- **GitHub Actions IAM role** (`AWS_EC2_ROLE_ARN`) with `ssm:SendCommand`, `ssm:GetCommandInvocation`, and `s3:PutObject` on the deploy bucket
+- **Security group** inbound rule for `EC2_APP_PORT` (`8080`)
+- Node.js is installed automatically by the deploy script if absent; the app must expose a `start` script in `package.json`
+
+### EC2 Environment Variables
+
+| Variable | Default / Example | Purpose |
+| --- | --- | --- |
+| `EC2_INSTANCE_ID` | `i-0123456789abcdef0` | Target EC2 instance ID |
+| `EC2_APP_DIR` | `/opt/my-app` | Directory the artifact is extracted to |
+| `EC2_SERVICE_NAME` | `my-app` | systemd service name |
+| `EC2_APP_PORT` | `8080` | Port passed to the app via `PORT` env var |
+
 ## Configuration
 
 Update the top-level `env:` block in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) and configure repository secrets:
 
-- **`env` variables**: `AWS_REGION`, `ECR_REPOSITORY`, `EKS_CLUSTER_NAME`, `EKS_NAMESPACE`, `EKS_DEPLOYMENT`, `CONTAINER_NAME`, `ECS_TASK_DEFINITION`, `ECS_SERVICE`, `ECS_CLUSTER`, `S3_DEPLOY_BUCKET`, `EC2_INSTANCE_ID`
-- **Repository secrets (AWS OIDC)**: `AWS_ECR_ROLE_ARN`, `AWS_EKS_ROLE_ARN`
+- **`env` variables**: `AWS_REGION`, `ECR_REPOSITORY`, `EKS_CLUSTER_NAME`, `EKS_NAMESPACE`, `EKS_DEPLOYMENT`, `CONTAINER_NAME`, `ECS_TASK_DEFINITION`, `ECS_SERVICE`, `ECS_CLUSTER`, `S3_DEPLOY_BUCKET`, `EC2_INSTANCE_ID`, `EC2_APP_DIR`, `EC2_SERVICE_NAME`, `EC2_APP_PORT`
+- **Repository secrets (AWS OIDC)**: `AWS_ECR_ROLE_ARN`, `AWS_EKS_ROLE_ARN`, `AWS_EC2_ROLE_ARN`
+- **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
 - **Repository secrets (Email alerts)**: `SMTP_SERVER`, `SMTP_PORT` (defaults to `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `ALERT_EMAIL_TO`
 - **Repository secrets (SonarCloud)**: `SONARCLOUD_TOKEN`
