@@ -1,0 +1,17 @@
+.git
+.github
+.gitignore
+README.md
+k8s/
+terraform/
+helm/
+monitoring/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+target/
+bin/
+obj/
+.env
+*.log

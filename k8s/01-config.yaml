@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-app-config
+  labels:
+    app.kubernetes.io/name: my-app
+data:
+  APP_ENV: production
+  APP_PORT: "8080"
+  LOG_LEVEL: info
+  LOG_FORMAT: json
+  METRICS_ENABLED: "true"
+  OTEL_SERVICE_NAME: my-app
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: my-app-secrets
+  labels:
+    app.kubernetes.io/name: my-app
+type: Opaque
+# NOTE: Replace placeholder values or manage via External Secrets Operator / AWS Secrets Manager CSI Driver.
+stringData:
+  DATABASE_URL: "postgresql://user:change-me@db.internal:5432/myapp?sslmode=require"
+  API_KEY: "replace-with-real-secret"

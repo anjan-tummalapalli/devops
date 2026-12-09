@@ -1,0 +1,517 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: my-app
+  EKS_CLUSTER_NAME: my-eks-cluster
+  EKS_NAMESPACE: default
+  EKS_DEPLOYMENT: my-app
+  CONTAINER_NAME: my-app
+  ECS_TASK_DEFINITION: my-app-task
+  ECS_SERVICE: my-app-service
+  ECS_CLUSTER: my-ecs-cluster
+  S3_DEPLOY_BUCKET: my-app-deploy-bucket
+  EC2_INSTANCE_ID: i-0123456789abcdef0
+
+jobs:
+  detect:
+    name: Detect project types
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # Sample matrix:
+      #   {"include":[{"app_type":"maven","os":"ubuntu-latest"},{"app_type":"npm","pm":"npm","os":"ubuntu-latest"}]}
+      #   Empty when no supported project is found: {"include":[]}
+      matrix: ${{ steps.scan.outputs.matrix }}
+      # Sample has_projects: "true" when at least one project is detected, otherwise "false"
+      has_projects: ${{ steps.scan.outputs.has_projects }}
+      has_docker: ${{ steps.scan.outputs.has_docker }}
+      app_type: ${{ steps.scan.outputs.app_type }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          items=()
+          app_type="unknown"
+
+          # Java (Maven)
+          # - pom.xml: Maven Project Object Model (dependencies, plugins, build & test lifecycle)
+          if [ -f pom.xml ]; then
+            items+=('{"app_type":"maven","os":"ubuntu-latest"}')
+            app_type="maven"
+          fi
+
+          # Java / Kotlin (Gradle)
+          # - build.gradle:     Gradle build script (Groovy DSL)
+          # - build.gradle.kts: Gradle build script (Kotlin DSL)
+          if [ -f build.gradle ] || [ -f build.gradle.kts ]; then
+            items+=('{"app_type":"gradle","os":"ubuntu-latest"}')
+            app_type="gradle"
+          fi
+
+          # Windows / .NET
+          # - *.sln:    Visual Studio Solution file (groups multiple projects)
+          # - *.csproj: C# project file (.NET, ASP.NET, WPF, WinForms, WinUI)
+          # - *.fsproj: F# project file (.NET applications & libraries)
+          # - *.vbproj: Visual Basic .NET project file (.NET / Windows apps)
+          if [ -n "$(find . -maxdepth 3 \( -name '*.sln' -o -name '*.csproj' -o -name '*.fsproj' -o -name '*.vbproj' \) -not -path '*/node_modules/*' | head -n 1)" ]; then
+            items+=('{"app_type":"dotnet","os":"windows-latest"}')
+            app_type="dotnet"
+          fi
+
+          # Windows native C/C++ (MSBuild)
+          # - *.vcxproj: Visual C++ MSBuild project file (native Windows C/C++ & Win32 apps)
+          if [ -n "$(find . -maxdepth 3 -name '*.vcxproj' -not -path '*/node_modules/*' | head -n 1)" ]; then
+            items+=('{"app_type":"windows-msbuild","os":"windows-latest"}')
+            app_type="windows-msbuild"
+          fi
+
+          # UI / Node.js
+          # - package.json:      Node.js / JS / TS manifest (scripts & dependencies)
+          # - pnpm-lock.yaml:    pnpm package manager lockfile
+          # - yarn.lock:         Yarn package manager lockfile
+          # - package-lock.json: npm package manager lockfile
+          if [ -f package.json ]; then
+            if [ -f pnpm-lock.yaml ]; then
+              pm="pnpm"
+            elif [ -f yarn.lock ]; then
+              pm="yarn"
+            elif [ -f package-lock.json ]; then
+              pm="npm"
+            else
+              pm="none"
+            fi
+            items+=("{\"app_type\":\"npm\",\"pm\":\"$pm\",\"os\":\"ubuntu-latest\"}")
+            app_type="nodejs"
+          fi
+
+          # Python
+          # - pyproject.toml:   Modern Python project & packaging config (PEP 517/518)
+          # - requirements.txt: pip dependency list
+          # - setup.py:         Legacy setuptools build/install script
+          if [ -f pyproject.toml ] || [ -f requirements.txt ] || [ -f setup.py ]; then
+            items+=('{"app_type":"python","os":"ubuntu-latest"}')
+            app_type="python"
+          fi
+
+          # Go
+          # - go.mod: Go module definition and dependency manifest
+          if [ -f go.mod ]; then
+            items+=('{"app_type":"go","os":"ubuntu-latest"}')
+            app_type="go"
+          fi
+
+          # Docker
+          # - Dockerfile: Container build instructions (triggers ECR push & EKS/ECS deploy)
+          if [ -f Dockerfile ]; then
+            echo 'has_docker=true' >> "$GITHUB_OUTPUT"
+            if [ "$app_type" = "unknown" ]; then
+              app_type="docker"
+            fi
+          else
+            echo 'has_docker=false' >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "${#items[@]}" -eq 0 ]; then
+            echo "::warning::No supported app type detected; build matrix is empty"
+            # Sample outputs when nothing is detected:
+            #   matrix={"include":[]}
+            #   has_projects=false
+            echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+            echo 'has_projects=false' >> "$GITHUB_OUTPUT"
+          else
+            matrix="$(printf '%s\n' "${items[@]}" | jq -sc '{include: .}')"
+            echo "Detected: $matrix"
+            # Sample outputs when projects are detected:
+            #   matrix={"include":[{"app_type":"dotnet","os":"windows-latest"},{"app_type":"npm","pm":"npm","os":"ubuntu-latest"}]}
+            #   has_projects=true
+            echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+            echo 'has_projects=true' >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "Detected application type: $app_type"
+          echo "app_type=$app_type" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build & test (${{ matrix.app_type }})
+    needs: detect
+    if: needs.detect.outputs.has_projects == 'true' && needs.detect.outputs.app_type != 'unknown'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------- toolchains (adjust versions to your projects) ----------
+      - name: Set up Java
+        if: matrix.app_type == 'maven' || matrix.app_type == 'gradle'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up .NET
+        if: matrix.app_type == 'dotnet'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Set up MSBuild (Windows)
+        if: matrix.app_type == 'windows-msbuild'
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Set up NuGet (Windows)
+        if: matrix.app_type == 'windows-msbuild'
+        uses: nuget/setup-nuget@v2
+
+      - name: Set up Node
+        if: matrix.app_type == 'npm'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.1
+
+      - name: Set up Python
+        if: matrix.app_type == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Go
+        if: matrix.app_type == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.23.4
+
+      # ---------- build + test ----------
+      - name: Maven verify
+        if: matrix.app_type == 'maven'
+        run: mvn -B verify
+
+      - name: Gradle build
+        if: matrix.app_type == 'gradle'
+        run: gradle build
+
+      - name: .NET restore, build, test (Windows)
+        if: matrix.app_type == 'dotnet'
+        shell: pwsh
+        run: |
+          dotnet restore
+          dotnet build --no-restore --configuration Release
+          dotnet test --no-build --configuration Release --verbosity normal
+
+      - name: Windows MSBuild restore, build, test
+        if: matrix.app_type == 'windows-msbuild'
+        shell: pwsh
+        run: |
+          $sln = Get-ChildItem -Filter *.sln -Recurse -Depth 3 | Select-Object -First 1
+          if ($sln) {
+            nuget restore $sln.FullName
+            msbuild $sln.FullName /m /p:Configuration=Release
+          } else {
+            Get-ChildItem -Filter *.vcxproj -Recurse -Depth 3 | ForEach-Object {
+              msbuild $_.FullName /m /p:Configuration=Release
+            }
+          }
+
+      - name: Upload Windows build artifacts
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-app-${{ matrix.app_type }}
+          path: |
+            **/bin/Release/**
+            **/x64/Release/**
+          if-no-files-found: ignore
+
+      - name: npm / pnpm / yarn install, lint, test, build
+        if: matrix.app_type == 'npm'
+        shell: bash
+        run: |
+          case "${{ matrix.pm }}" in
+            pnpm) pnpm install ;;
+            yarn) yarn install ;;
+            npm)  npm install ;;
+            *)    npm install ;;
+          esac
+          npm run build
+          npm test --if-present
+
+      - name: Python install & test
+        if: matrix.app_type == 'python'
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip pytest
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+          if [ -f pyproject.toml ] || [ -f setup.py ]; then
+            pip install -e .
+          fi
+          pytest
+
+      - name: Go test & build
+        if: matrix.app_type == 'go'
+        shell: bash
+        run: |
+          go test -v ./...
+          go build ./...
+
+  unsupported:
+    name: Report unsupported application
+    needs: detect
+    if: needs.detect.outputs.app_type == 'unknown'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fail with clear message
+        run: |
+          echo "No supported application type was detected."
+          echo "Add pom.xml, build.gradle, Dockerfile, requirements.txt, or package.json."
+          exit 1
+
+  deploy-container-to-ecs:
+    name: Deploy container application to ECS
+    needs: [detect, build]
+    if: |
+      needs.detect.outputs.app_type == 'maven' ||
+      needs.detect.outputs.app_type == 'gradle' ||
+      needs.detect.outputs.app_type == 'docker' ||
+      needs.detect.outputs.app_type == 'python' ||
+      needs.detect.outputs.app_type == 'nodejs'
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Download Java artifact
+        if: |
+          needs.detect.outputs.app_type == 'java-maven' ||
+          needs.detect.outputs.app_type == 'java-gradle'
+        uses: actions/download-artifact@v4
+        with:
+          name: application-jar
+          path: .
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/github-actions-ecs-deploy-role
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        id: image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG" .
+          docker push "$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG"
+          echo "image_uri=$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+              --task-definition "${{ env.ECS_TASK_DEFINITION }}" \
+              --query 'taskDefinition' \
+              > task-definition.json
+
+      - name: Update ECS task definition with new image
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.image.outputs.image_uri }}
+
+      - name: Deploy to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+  deploy-jar-to-ec2:
+    name: Deploy Java JAR to EC2
+    needs: [detect, build]
+    if: |
+      needs.detect.outputs.app_type == 'java-maven' ||
+      needs.detect.outputs.app_type == 'java-gradle'
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Download Java artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: application-jar
+          path: artifact
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload JAR to S3
+        run: |
+          JAR_FILE=$(find artifact -type f -name '*.jar' | head -n 1)
+          test -n "$JAR_FILE"
+
+          aws s3 cp "$JAR_FILE" \
+            "s3://${{ env.S3_DEPLOY_BUCKET }}/${{ github.sha }}/app.jar"
+
+      - name: Deploy application through AWS SSM
+        run: |
+          aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --targets "Key=instanceids,Values=${{ env.EC2_INSTANCE_ID }}" \
+            --parameters '{"commands":["/opt/scripts/deploy-java-app.sh ${{ github.sha }}"]}' \
+            --comment "Deploy application version ${{ github.sha }}"
+
+  build-and-push-ecr:
+    name: Build Docker image & push to ECR
+    needs: [detect, build]
+    if: |
+      always() &&
+      needs.detect.outputs.has_docker == 'true' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    outputs:
+      image_uri: ${{ steps.set-uri.outputs.image_uri }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ECR_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ecr-push-role' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Docker image to ECR
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Set image URI output
+        id: set-uri
+        run: |
+          echo "image_uri=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+  deploy-to-eks:
+    name: Deploy to Amazon EKS
+    needs: [detect, build-and-push-ecr]
+    if: needs.detect.outputs.has_docker == 'true' && needs.build-and-push-ecr.result == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_EKS_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-eks-deploy-role' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region "${{ env.AWS_REGION }}" \
+            --name "${{ env.EKS_CLUSTER_NAME }}"
+
+      - name: Deploy manifests and update image on EKS
+        env:
+          IMAGE_URI: ${{ needs.build-and-push-ecr.outputs.image_uri }}
+        run: |
+          if [ -d "k8s" ]; then
+            kubectl apply -n "${{ env.EKS_NAMESPACE }}" -f k8s/
+          elif [ -d "manifests" ]; then
+            kubectl apply -n "${{ env.EKS_NAMESPACE }}" -f manifests/
+          fi
+
+          kubectl set image "deployment/${{ env.EKS_DEPLOYMENT }}" \
+            "${{ env.CONTAINER_NAME }}=$IMAGE_URI" \
+            -n "${{ env.EKS_NAMESPACE }}"
+
+          kubectl rollout status "deployment/${{ env.EKS_DEPLOYMENT }}" \
+            -n "${{ env.EKS_NAMESPACE }}" \
+            --timeout=5m
+
+  notify-failure:
+    name: Send failure email notification
+    needs:
+      - detect
+      - build
+      - unsupported
+      - build-and-push-ecr
+      - deploy-to-eks
+      - deploy-container-to-ecs
+      - deploy-jar-to-ec2
+    if: always() && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Send failure email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT || '587' }}
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "❌ CI/CD Pipeline Failed: ${{ github.repository }} (${{ github.ref_name }})"
+          to: ${{ secrets.ALERT_EMAIL_TO }}
+          from: "GitHub Actions <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            A build or deployment job failed in ${{ github.repository }}.
+
+            Branch: ${{ github.ref_name }}
+            Commit: ${{ github.sha }}
+            Triggered by: ${{ github.actor }}
+            Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Job Statuses:
+            - detect: ${{ needs.detect.result }}
+            - build: ${{ needs.build.result }}
+            - unsupported: ${{ needs.unsupported.result }}
+            - build-and-push-ecr: ${{ needs.build-and-push-ecr.result }}
+            - deploy-to-eks: ${{ needs.deploy-to-eks.result }}
+            - deploy-container-to-ecs: ${{ needs.deploy-container-to-ecs.result }}
+            - deploy-jar-to-ec2: ${{ needs.deploy-jar-to-ec2.result }}

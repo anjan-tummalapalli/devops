@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: my-app
+  labels:
+    app.kubernetes.io/name: my-app
+    app.kubernetes.io/part-of: my-app-platform
+  annotations:
+    # AWS EKS IRSA (IAM Roles for Service Accounts)
+    # Replace with your IAM role ARN for pod-level AWS permissions
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/my-app-eks-pod-role
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: my-app-role
+  labels:
+    app.kubernetes.io/name: my-app
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["my-app-config"]
+    verbs: ["get", "watch", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: my-app-role-binding
+  labels:
+    app.kubernetes.io/name: my-app
+subjects:
+  - kind: ServiceAccount
+    name: my-app
+roleRef:
+  kind: Role
+  name: my-app-role
+  apiGroup: rbac.authorization.k8s.io
