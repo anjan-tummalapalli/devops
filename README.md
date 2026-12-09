@@ -187,5 +187,8 @@ Update the top-level `env:` block in [`.github/workflows/CI-CD pipeline.yml`](.g
 - **`env` variables**: `AWS_REGION`, `ECR_REPOSITORY`, `EKS_CLUSTER_NAME`, `EKS_NAMESPACE`, `EKS_DEPLOYMENT`, `CONTAINER_NAME`, `ECS_TASK_DEFINITION`, `ECS_SERVICE`, `ECS_CLUSTER`, `S3_DEPLOY_BUCKET`, `EC2_INSTANCE_ID`, `EC2_APP_DIR`, `EC2_SERVICE_NAME`, `EC2_APP_PORT`
 - **Repository secrets (AWS OIDC)**: `AWS_ECR_ROLE_ARN`, `AWS_EKS_ROLE_ARN`, `AWS_EC2_ROLE_ARN`
 - **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
+- **Repository variables (feature flags)**: AWS deploy jobs and email alerts are gated behind variables so CI passes before AWS/SMTP is provisioned:
+  - `ENABLE_AWS_DEPLOY`: set to `true` to enable `build-and-push-ecr`, `deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, and `deploy-to-ec2`
+  - `ENABLE_EMAIL_ALERTS`: set to `true` to enable the `notify-failure` SMTP email job (requires the SMTP secrets below)
 - **Repository secrets (Email alerts)**: `SMTP_SERVER`, `SMTP_PORT` (defaults to `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `ALERT_EMAIL_TO`
 - **Repository secrets (SonarCloud)**: `SONARCLOUD_TOKEN`

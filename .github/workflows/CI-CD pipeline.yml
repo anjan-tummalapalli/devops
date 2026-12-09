@@ -290,11 +290,12 @@ jobs:
     name: Deploy container application to ECS
     needs: [detect, build]
     if: |
-      needs.detect.outputs.app_type == 'maven' ||
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      (needs.detect.outputs.app_type == 'maven' ||
       needs.detect.outputs.app_type == 'gradle' ||
       needs.detect.outputs.app_type == 'docker' ||
       needs.detect.outputs.app_type == 'python' ||
-      needs.detect.outputs.app_type == 'nodejs'
+      needs.detect.outputs.app_type == 'nodejs')
     runs-on: ubuntu-latest
     environment: development
 
@@ -358,8 +359,9 @@ jobs:
     name: Deploy Java JAR to EC2
     needs: [detect, build]
     if: |
-      needs.detect.outputs.app_type == 'java-maven' ||
-      needs.detect.outputs.app_type == 'java-gradle'
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      (needs.detect.outputs.app_type == 'java-maven' ||
+      needs.detect.outputs.app_type == 'java-gradle')
     runs-on: ubuntu-latest
     environment: development
 
@@ -397,6 +399,7 @@ jobs:
     needs: [detect, build]
     if: |
       always() &&
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
       needs.detect.outputs.has_docker == 'true' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
@@ -440,7 +443,10 @@ jobs:
   deploy-to-eks:
     name: Deploy to Amazon EKS
     needs: [detect, build-and-push-ecr]
-    if: needs.detect.outputs.has_docker == 'true' && needs.build-and-push-ecr.result == 'success'
+    if: |
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      needs.detect.outputs.has_docker == 'true' &&
+      needs.build-and-push-ecr.result == 'success'
     runs-on: ubuntu-latest
     environment: development
 
@@ -481,7 +487,9 @@ jobs:
   deploy-to-ec2:
     name: Deploy Node.js app to EC2 (standalone)
     needs: [detect, build]
-    if: needs.detect.outputs.app_type == 'nodejs'
+    if: |
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      needs.detect.outputs.app_type == 'nodejs'
     runs-on: ubuntu-latest
     environment: development
     timeout-minutes: 20
@@ -668,7 +676,10 @@ jobs:
       - deploy-container-to-ecs
       - deploy-jar-to-ec2
       - deploy-to-ec2
-    if: always() && contains(needs.*.result, 'failure')
+    if: |
+      always() &&
+      vars.ENABLE_EMAIL_ALERTS == 'true' &&
+      contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
 
     steps:
