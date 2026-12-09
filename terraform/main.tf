@@ -148,7 +148,7 @@ resource "aws_security_group" "ec2_app" {
 
 module "ec2_app" {
   source  = "terraform-aws-modules/ec2-instance/aws"
-  version = "~> 5.0"
+  version = "~> 6.4"
 
   name                   = var.ec2_name
   ami                    = data.aws_ami.al2023.id
