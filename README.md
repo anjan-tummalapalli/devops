@@ -113,7 +113,7 @@ AWS infrastructure is provisioned using official Terraform AWS modules in [`terr
 | --- | --- | --- |
 | `ecr` | `terraform-aws-modules/ecr/aws` (`~> 2.0`) | Amazon ECR repository with `IMMUTABLE` tags, `scan_on_push`, AES256 encryption, and 20-image lifecycle cleanup |
 | `vpc` | `terraform-aws-modules/vpc/aws` (`~> 5.0`) | Multi-AZ VPC with public/private subnets and NAT gateway for EKS and EC2 |
-| `eks` | `terraform-aws-modules/eks/aws` (`~> 20.0`) | Amazon EKS cluster (`v1.30`) with managed node group (`t3.medium`, 2–5 nodes) |
+| `eks` | `terraform-aws-modules/eks/aws` (`~> 20.0`) | Amazon EKS cluster (`v1.30`) with managed node group (`t3.medium`, 2–5 nodes); API endpoint is **private-only** (`cluster_endpoint_public_access = false`) — reach it via VPN/bastion or re-enable public access with `cluster_endpoint_public_access_cidrs` |
 | `s3_deploy_bucket` | `terraform-aws-modules/s3-bucket/aws` (`~> 4.0`) | Versioned, AES256-encrypted, private S3 bucket for JAR/artifact uploads (`S3_DEPLOY_BUCKET`) |
 | `ec2_app` | `terraform-aws-modules/ec2-instance/aws` (`~> 5.0`) | Amazon Linux 2023 EC2 instance with encrypted `gp3` root volume, security group, and SSM + S3 IAM instance profile (`EC2_INSTANCE_ID`) |
 

@@ -84,9 +84,11 @@ module "eks" {
   cluster_name    = var.cluster_name
   cluster_version = var.cluster_version
 
-  vpc_id                         = module.vpc.vpc_id
-  subnet_ids                     = module.vpc.private_subnets
-  cluster_endpoint_public_access = true
+  vpc_id     = module.vpc.vpc_id
+  subnet_ids = module.vpc.private_subnets
+  # Private-only API endpoint; reach the cluster via VPN/bastion or
+  # enable public access with cluster_endpoint_public_access_cidrs
+  cluster_endpoint_public_access = false
 
   eks_managed_node_groups = {
     default = {
@@ -137,12 +139,31 @@ resource "aws_security_group" "ec2_app" {
     cidr_blocks = [var.vpc_cidr]
   }
 
+  # Outbound HTTPS only (S3, SSM, OS/package updates, app APIs)
   egress {
-    description = "Allow all outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description      = "HTTPS outbound"
+    from_port        = 443
+    to_port          = 443
+    protocol         = "tcp"
+    cidr_blocks      = ["0.0.0.0/0"]
+    ipv6_cidr_blocks = ["::/0"]
+  }
+
+  # DNS resolution via the VPC resolver
+  egress {
+    description = "DNS (UDP)"
+    from_port   = 53
+    to_port     = 53
+    protocol    = "udp"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  egress {
+    description = "DNS (TCP)"
+    from_port   = 53
+    to_port     = 53
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 }
 
