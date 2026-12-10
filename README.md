@@ -1,6 +1,6 @@
 # Universal GitHub CI/CD Pipeline
 
-A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml)) that **supports all active build types** across Linux and Windows runners. It triggers on pushes and pull requests to `main`/`master`/`develop`, plus manual `workflow_dispatch` (with an optional `deploy` flag). It automatically detects the language/framework in any repository, runs builds and tests on the appropriate runner (`ubuntu-latest` or `windows-latest`), builds and pushes Docker images to Amazon ECR and GitHub Container Registry (GHCR), and deploys to Amazon EKS (with ECS and EC2 deployment jobs also included).
+A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml)) that **supports all active build types** across Linux and Windows runners. It triggers on pushes and pull requests to `main`/`master`/`develop`, plus manual `workflow_dispatch` (with an optional `deploy` flag and a `language` dropdown to force a specific app type instead of auto-detection). It automatically detects the language/framework in any repository, runs builds and tests on the appropriate runner (`ubuntu-latest` or `windows-latest`), builds and pushes Docker images to Amazon ECR and GitHub Container Registry (GHCR), and deploys to Amazon EKS (with ECS and EC2 deployment jobs also included).
 
 ## Repository Structure
 

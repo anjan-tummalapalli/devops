@@ -11,6 +11,21 @@ on:
         description: "Run deployment jobs after tests pass"
         type: boolean
         default: false
+      language:
+        description: "Language/app type to build (auto = detect from repo contents)"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - java-maven
+          - java-gradle
+          - dotnet
+          - windows-msbuild
+          - nodejs
+          - python
+          - go
+          - rust
+          - docker
 
 permissions:
   contents: read
@@ -54,6 +69,43 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          # Manual override: workflow_dispatch 'language' input forces a single app type
+          force_lang="${{ github.event.inputs.language }}"
+          if [ -n "$force_lang" ] && [ "$force_lang" != "auto" ]; then
+            items=()
+            case "$force_lang" in
+              java-maven)      items+=('{"app_type":"maven","os":"ubuntu-latest"}');            app_type="maven" ;;
+              java-gradle)     items+=('{"app_type":"gradle","os":"ubuntu-latest"}');           app_type="gradle" ;;
+              dotnet)          items+=('{"app_type":"dotnet","os":"windows-latest"}');           app_type="dotnet" ;;
+              windows-msbuild) items+=('{"app_type":"windows-msbuild","os":"windows-latest"}'); app_type="windows-msbuild" ;;
+              nodejs)
+                if [ -f pnpm-lock.yaml ]; then pm="pnpm";
+                elif [ -f yarn.lock ]; then pm="yarn";
+                else pm="npm"; fi
+                items+=("{\"app_type\":\"npm\",\"pm\":\"$pm\",\"os\":\"ubuntu-latest\"}")
+                app_type="nodejs" ;;
+              python)          items+=('{"app_type":"python","os":"ubuntu-latest"}');           app_type="python" ;;
+              go)              items+=('{"app_type":"go","os":"ubuntu-latest"}');               app_type="go" ;;
+              rust)            items+=('{"app_type":"rust","os":"ubuntu-latest"}');             app_type="rust" ;;
+              docker)          app_type="docker" ;;
+              *) echo "::error::Unknown language override: $force_lang"; exit 1 ;;
+            esac
+
+            if [ "${#items[@]}" -eq 0 ]; then
+              echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+              echo 'has_projects=false' >> "$GITHUB_OUTPUT"
+            else
+              matrix="$(printf '%s\n' "${items[@]}" | jq -sc '{include: .}')"
+              echo "Language override matrix: $matrix"
+              echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+              echo 'has_projects=true' >> "$GITHUB_OUTPUT"
+            fi
+            if [ -f Dockerfile ]; then echo 'has_docker=true' >> "$GITHUB_OUTPUT"; else echo 'has_docker=false' >> "$GITHUB_OUTPUT"; fi
+            echo "Language override: $force_lang -> $app_type"
+            echo "app_type=$app_type" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           items=()
           app_type="unknown"
