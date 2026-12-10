@@ -29,7 +29,17 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── sonar-project.properties         # SonarCloud / SonarQube configuration
 ├── skaffold.yaml                  # Build + deploy loop for k8s (skaffold dev/run)
 ├── kind/cluster.yaml              # Local kind cluster config
-├── scripts/kind-cluster.sh        # kind cluster lifecycle helper
+├── scripts/                       # Automation scripts (bash + python)
+│   ├── kind-cluster.sh            # kind cluster lifecycle helper
+│   ├── health-check.sh            # probe /healthz /readyz with retries
+│   ├── k8s-validate.sh            # dry-run validate k8s/ manifests
+│   ├── aws-oidc-setup.sh          # bootstrap GitHub OIDC provider + IAM role + ECR
+│   ├── ec2-deploy.sh              # manual S3+SSM deploy to EC2
+│   ├── backup-postgres.sh         # pg_dump -> S3 with retention
+│   ├── validate_manifests.py      # YAML/K8s manifest linter (pyyaml)
+│   ├── notify_failure.py          # SMTP failure alert (argparse, smtplib)
+│   ├── splunk_hec_shipper.py      # ship NDJSON logs to Splunk HEC (urllib)
+│   └── requirements.txt           # Python deps (pyyaml)
 ├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
@@ -103,7 +113,8 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
 | **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
-| **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`.env.example`](.env.example), [`.envrc`](.envrc), [`skaffold.yaml`](skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/kind-cluster.sh`](scripts/kind-cluster.sh) | `make up/down/test/k8s-apply`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
+| **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`.env.example`](.env.example), [`.envrc`](.envrc), [`skaffold.yaml`](skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
+| **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts-scripts) section |
 | **IaC Extras** | [`atlantis.yaml`](atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
 | **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
 
@@ -128,6 +139,32 @@ make fmt           # terraform fmt
 ```
 
 Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/kind-cluster.sh`.
+
+## Automation Scripts (`scripts/`)
+
+### Bash
+
+| Script | Purpose |
+|--------|---------|
+| `health-check.sh` | Probe `/healthz` & `/readyz` with retries, colored output; `-h/-p/-s/-t/-r/-v/-k` flags or custom paths |
+| `k8s-validate.sh` | Dry-run validate all `k8s/` manifests (`--server` needs a cluster, `--kubeconform` for static schema checks) |
+| `aws-oidc-setup.sh` | Bootstrap the GitHub→AWS OIDC provider + scoped IAM role (+ optional ECR repo); `--apply` to execute, dry-run by default |
+| `ec2-deploy.sh` | Manual S3 upload + SSM remote deploy to EC2 (mirrors the CI flow); `--dry-run` supported |
+| `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
+
+### Python (requires `pip install -r scripts/requirements.txt`)
+
+| Script | Purpose | Key modules |
+|--------|---------|-------------|
+| `validate_manifests.py` | Lint every YAML file; checks K8s manifests have `apiVersion`/`kind`/`metadata.name` | `pathlib`, `pyyaml`, `argparse`, `logging` |
+| `notify_failure.py` | Send a CI/CD failure email via SMTP (local/cron use); reads `.env` for credentials | `smtplib`, `email.message`, `argparse`, `os` |
+| `splunk_hec_shipper.py` | Ship NDJSON logs to Splunk HEC with batching + exponential backoff retries | `urllib.request`, `json`, `pathlib`, `argparse` |
+
+```bash
+make health ARGS="-h localhost -p 8080"   # health checks
+make validate-yaml                        # lint all YAML
+./scripts/splunk_hec_shipper.py --file app.log --hec-url https://splunk:8088 --hec-token $TOKEN
+```
 
 ## Splunk Log Management (`monitoring/splunk/`)
 

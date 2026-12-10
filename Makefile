@@ -7,7 +7,8 @@ K8S_DIR := k8s
 TF_DIR := terraform
 
 .PHONY: help up down logs ps build test clean fmt lint k8s-apply k8s-delete \
-        kind-create kind-delete tf-init tf-plan tf-apply skaffold-dev skaffold-run
+        kind-create kind-delete tf-init tf-plan tf-apply skaffold-dev skaffold-run \
+        health k8s-validate validate-yaml py-deps
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -76,3 +77,17 @@ fmt: ## Format files (terraform fmt + prettier-style yaml check)
 lint: ## Run available linters
 	@if command -v tflint >/dev/null; then cd $(TF_DIR) && tflint --init && tflint; fi
 	@if command -v hadolint >/dev/null; then hadolint Dockerfile; fi
+
+## ---------- Scripts ----------
+
+health: ## Probe app health endpoints (usage: make health ARGS="-h host -p 8080")
+	scripts/health-check.sh $(ARGS)
+
+k8s-validate: ## Dry-run validate k8s/ manifests (client-side)
+	scripts/k8s-validate.sh $(ARGS)
+
+validate-yaml: py-deps ## Lint all YAML files with scripts/validate_manifests.py
+	python3 scripts/validate_manifests.py $(ARGS)
+
+py-deps: ## Install Python deps for scripts/
+	python3 -m pip install -r scripts/requirements.txt
