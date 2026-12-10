@@ -1,0 +1,28 @@
+# external-dns Helm values — install with:
+#   helm repo add external-dns https://kubernetes-sigs.github.io/external-dns/
+#   helm install external-dns external-dns/external-dns -n kube-system \
+#     -f k8s/addons/external-dns/values.yaml
+# Automatically creates Route53 records for Ingress hosts (k8s/04-ingress.yaml).
+
+provider:
+  name: aws
+
+policy: upsert-only        # create/update DNS records; never delete
+
+sources:
+  - ingress
+  - service
+
+# Only manage records for this hosted zone / domain
+# domainFilters:
+#   - example.com
+
+# AWS credentials via IRSA (recommended) — annotate the SA instead of keys:
+# serviceAccount:
+#   annotations:
+#     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/external-dns-role
+
+# TXT registry keeps ownership of records for safe cleanup
+registry: txt
+
+interval: 1m

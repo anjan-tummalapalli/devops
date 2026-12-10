@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# cert-manager: Let's Encrypt ClusterIssuer + Certificate for the app.
+# Prerequisite: helm install cert-manager jetstack/cert-manager --version v1.x
+#               (with --set crds.enabled=true)
+# Notes:
+#   - staging (letsencrypt-staging) avoids rate limits while testing
+#   - For DNS-01 (wildcard / no inbound 80), switch solver to dns01 with
+#     route53 / cloudflare credentials in a ClusterIssuer Secret
+# ---------------------------------------------------------------------------
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    # email: ops@example.com            # uncomment for expiry notices
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: alb       # matches k8s/04-ingress.yaml
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: my-app-tls
+  namespace: default
+spec:
+  secretName: my-app-tls-secret        # referenced by Ingress spec.tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - app.example.com                   # must match k8s/04-ingress.yaml host

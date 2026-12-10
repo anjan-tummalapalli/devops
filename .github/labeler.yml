@@ -1,0 +1,37 @@
+# Path-based PR labeling via actions/labeler
+# See .github/workflows/label.yml
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: .github/workflows/**
+
+iac:
+  - changed-files:
+      - any-glob-to-any-file: terraform/**
+      - any-glob-to-any-file: k8s/**
+      - any-glob-to-any-file: helm/**
+      - any-glob-to-any-file: policies/**
+      - any-glob-to-any-file: gitops/**
+
+docker:
+  - changed-files:
+      - any-glob-to-any-file: Dockerfile
+      - any-glob-to-any-file: docker-compose.yml
+      - any-glob-to-any-file: .dockerignore
+
+monitoring:
+  - changed-files:
+      - any-glob-to-any-file: monitoring/**
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: "*.md"
+      - any-glob-to-any-file: docs/**
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: "**/package*.json"
+      - any-glob-to-any-file: "**/requirements*.txt"
+      - any-glob-to-any-file: "**/go.mod"
+      - any-glob-to-any-file: "**/Cargo.toml"
+      - any-glob-to-any-file: "**/pom.xml"

@@ -1,0 +1,52 @@
+---
+# Provision an EC2 instance for standalone app deployment:
+# Docker (optional), Node.js runtime, appuser, and the app directory.
+# Mirrors what the SSM deploy scripts in the CI/CD pipeline expect.
+- name: Provision EC2 app host
+  hosts: ec2_app
+  become: true
+  vars:
+    node_major: "{{ node_major | default(20) }}"
+    app_dir: "{{ app_dir | default('/opt/my-app') }}"
+
+  tasks:
+    - name: Install base packages (Amazon Linux 2023 / AL2)
+      ansible.builtin.dnf:
+        name:
+          - git
+          - jq
+          - unzip
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Install Node.js {{ node_major }} via NodeSource
+      ansible.builtin.shell: |
+        curl -fsSL https://rpm.nodesource.com/setup_{{ node_major }}.x | bash -
+        dnf install -y nodejs
+      args:
+        creates: /usr/bin/node
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Create unprivileged app user
+      ansible.builtin.user:
+        name: appuser
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+
+    - name: Create app directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: appuser
+        group: appuser
+        mode: "0755"
+
+    - name: Verify Node.js is on PATH
+      ansible.builtin.command: node --version
+      register: node_version
+      changed_when: false
+
+    - name: Show Node.js version
+      ansible.builtin.debug:
+        msg: "Node.js {{ node_version.stdout }} installed"

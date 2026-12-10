@@ -7,21 +7,38 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ```text
 .
 ├── .github/
+│   ├── CODEOWNERS                  # Default code owners for reviews
+│   ├── labeler.yml                 # Path-based PR labels
 │   ├── dependabot.yml
+│   ├── pull_request_template.md    # PR template
+│   ├── ISSUE_TEMPLATE/             # Bug report, feature request, config
 │   └── workflows/
 │       ├── CI-CD pipeline.yml       # Main polyglot CI/CD + ECR/EKS/ECS/EC2/GHCR + email alerts
-│       └── security-scan.yml        # Hadolint, Trivy, Gitleaks, TFLint, Checkov
+│       ├── security-scan.yml        # Hadolint, Trivy, Gitleaks, TFLint, Checkov
+│       ├── stale.yml                # Auto-close inactive issues/PRs
+│       └── label.yml                # Applies path-based labels to PRs
 ├── .pre-commit-config.yaml
 ├── .trivyignore                   # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
+├── .gitignore / .gitattributes / .editorconfig
+├── .env.example / .envrc          # Local env template + direnv auto-load
+├── LICENSE / CODE_OF_CONDUCT.md
+├── Makefile                       # Local dev tasks (up/down/k8s/tf/skaffold)
 ├── Dockerfile
 ├── .dockerignore
 ├── docker-compose.yml               # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel, Splunk + UF
 ├── sonar-project.properties         # SonarCloud / SonarQube configuration
-├── k8s/                             # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
+├── skaffold.yaml                  # Build + deploy loop for k8s (skaffold dev/run)
+├── kind/cluster.yaml              # Local kind cluster config
+├── scripts/kind-cluster.sh        # kind cluster lifecycle helper
+├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
+│   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
 ├── gitops/argocd-application.yaml   # Argo CD GitOps Application
 ├── policies/                        # Kyverno ClusterPolicy & External Secrets Operator
 ├── terraform/                       # AWS VPC, ECR, EKS, EC2, and S3 modules (main.tf, variables.tf, outputs.tf)
+├── atlantis.yaml                  # Atlantis PR-based terraform automation
+├── ansible/                       # Ansible inventory example + EC2 provisioning playbook
+├── packer/app.pkr.hcl             # Packer AMI build (AL2023 + Docker + Node.js)
 ├── monitoring/                      # Prometheus, alerts, Grafana datasources, OTel collector, Splunk configs
 └── tests/load/k6-smoke-test.js      # k6 smoke & load test
 ```
@@ -85,6 +102,32 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
+| **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
+| **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`.env.example`](.env.example), [`.envrc`](.envrc), [`skaffold.yaml`](skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/kind-cluster.sh`](scripts/kind-cluster.sh) | `make up/down/test/k8s-apply`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
+| **IaC Extras** | [`atlantis.yaml`](atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
+| **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
+
+## Local Development
+
+Quick start for working on this repo locally:
+
+```bash
+# Full local stack (app + postgres + prometheus/grafana/loki + otel + splunk)
+make up            # or: docker compose up -d
+make logs          # tail logs
+make test          # k6 smoke test (requires k6 installed)
+
+# Kubernetes on a local kind cluster
+make kind-create   # creates the 'devops' kind cluster
+make k8s-apply     # kubectl apply -f k8s/
+make skaffold-dev  # live-reload dev loop (requires skaffold)
+
+# Infrastructure
+make tf-plan       # terraform init + plan (OpenTofu works too)
+make fmt           # terraform fmt
+```
+
+Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/kind-cluster.sh`.
 
 ## Splunk Log Management (`monitoring/splunk/`)
 
@@ -148,9 +191,9 @@ AWS infrastructure is provisioned using official Terraform AWS modules in [`terr
 
 ```bash
 cd terraform
-terraform init
-terraform plan
-terraform apply
+terraform init     # or: tofu init (OpenTofu-compatible)
+terraform plan     # or: tofu plan
+terraform apply    # or: tofu apply
 ```
 
 Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, and `ec2_instance_id`.

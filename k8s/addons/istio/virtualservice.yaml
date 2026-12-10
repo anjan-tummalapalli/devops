@@ -1,0 +1,72 @@
+# ---------------------------------------------------------------------------
+# Istio service mesh example — VirtualService + DestinationRule for the app.
+# Prerequisite: istioctl install (or helm install istiod istio/base + istiod)
+# Enable injection on the namespace first:
+#   kubectl label namespace default istio-injection=enabled
+# ---------------------------------------------------------------------------
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: my-app-gateway
+  namespace: default
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*"
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  hosts:
+    - app.example.com
+  gateways:
+    - my-app-gateway
+    - mesh               # also reachable in-cluster via sidecars
+  http:
+    - match:
+        - uri:
+            prefix: /api
+      route:
+        - destination:
+            host: my-app
+            port:
+              number: 80
+      timeout: 30s
+      retries:
+        attempts: 3
+        perTryTimeout: 10s
+        retryOn: 5xx,reset,connect-failure
+    - route:
+        - destination:
+            host: my-app
+            port:
+              number: 80
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  host: my-app
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        http2MaxRequests: 100
+    outlierDetection:        # eject unhealthy endpoints
+      consecutive5xxErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50

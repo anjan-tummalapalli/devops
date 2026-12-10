@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# Local development tasks — run `make help` for the full list
+# ---------------------------------------------------------------------------
+SHELL := /bin/bash
+COMPOSE := docker compose
+K8S_DIR := k8s
+TF_DIR := terraform
+
+.PHONY: help up down logs ps build test clean fmt lint k8s-apply k8s-delete \
+        kind-create kind-delete tf-init tf-plan tf-apply skaffold-dev skaffold-run
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+
+## ---------- Local stack (docker compose) ----------
+
+up: ## Start the full local stack (app + db + monitoring + splunk)
+	$(COMPOSE) up -d
+
+down: ## Stop the local stack
+	$(COMPOSE) down
+
+logs: ## Tail logs for all services
+	$(COMPOSE) logs -f
+
+ps: ## Show service status
+	$(COMPOSE) ps
+
+build: ## Rebuild the app image
+	$(COMPOSE) build
+
+test: ## Run the k6 smoke test against localhost:8080
+	@if command -v k6 >/dev/null; then k6 run tests/load/k6-smoke-test.js; \
+	else echo "k6 not installed: https://grafana.com/docs/k6/latest/set-up/install-k6/"; fi
+
+clean: ## Remove containers, volumes, and images
+	$(COMPOSE) down -v --rmi local
+
+## ---------- Kubernetes ----------
+
+k8s-apply: ## Apply all k8s/ manifests to the current context
+	kubectl apply -f $(K8S_DIR)/
+
+k8s-delete: ## Delete all k8s/ manifests from the current context
+	kubectl delete -f $(K8S_DIR)/ --ignore-not-found
+
+kind-create: ## Create a kind cluster named devops and load images
+	scripts/kind-cluster.sh create
+
+kind-delete: ## Delete the kind cluster
+	scripts/kind-cluster.sh delete
+
+skaffold-dev: ## Live-reload dev loop against the kind cluster
+	skaffold dev -f skaffold.yaml
+
+skaffold-run: ## One-shot build + deploy via skaffold
+	skaffold run -f skaffold.yaml
+
+## ---------- Terraform / OpenTofu ----------
+
+tf-init: ## terraform init (works with OpenTofu too: tofu init)
+	cd $(TF_DIR) && terraform init
+
+tf-plan: tf-init ## terraform plan
+	cd $(TF_DIR) && terraform plan
+
+tf-apply: tf-init ## terraform apply
+	cd $(TF_DIR) && terraform apply
+
+## ---------- Quality ----------
+
+fmt: ## Format files (terraform fmt + prettier-style yaml check)
+	cd $(TF_DIR) && terraform fmt -recursive
+	@echo "Run 'terraform validate' inside $(TF_DIR) afterwards"
+
+lint: ## Run available linters
+	@if command -v tflint >/dev/null; then cd $(TF_DIR) && tflint --init && tflint; fi
+	@if command -v hadolint >/dev/null; then hadolint Dockerfile; fi

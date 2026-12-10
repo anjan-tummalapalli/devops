@@ -1,0 +1,14 @@
+# Example Ansible inventory — copy to inventory.ini and fill in real hosts.
+# Usage: ansible-playbook -i inventory.ini playbook.yaml
+
+[ec2_app]
+# my-ec2-instance ansible_host=10.0.1.50 ansible_user=ec2-user
+# my-ec2-instance-2 ansible_host=10.0.1.51 ansible_user=ec2-user
+
+[ec2_app:vars]
+ansible_python_interpreter=/usr/bin/python3
+app_dir=/opt/my-app
+node_major=20
+
+[local]
+localhost ansible_connection=local

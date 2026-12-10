@@ -1,0 +1,10 @@
+# Default owners for everything in the repo.
+# Replace @anjan-tummalapalli with your team/org before relying on this.
+* @anjan-tummalapalli
+
+# Infrastructure & pipeline changes need explicit review
+/.github/workflows/ @anjan-tummalapalli
+/terraform/          @anjan-tummalapalli
+/k8s/                @anjan-tummalapalli
+/policies/           @anjan-tummalapalli
+/monitoring/         @anjan-tummalapalli

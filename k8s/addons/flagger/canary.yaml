@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+# Flagger canary example — requires Flagger installed first:
+#   helm repo add flagger https://flagger.app
+#   helm install flagger flagger/flagger -n istio-system \
+#     --set meshProvider=istio   # or linkerd / appmesh / nussp
+#
+# Flagger shifts traffic gradually and runs AnalysisTemplate checks
+# (HTTP probes, Prometheus metrics, webhooks) before promoting.
+# The MetricTemplates below assume Prometheus is scraping the app
+# (see monitoring/prometheus.yml and pod annotations in k8s/02).
+# ---------------------------------------------------------------------------
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: my-app-success-rate
+  namespace: istio-system
+spec:
+  provider:
+    type: prometheus
+    address: http://prometheus.monitoring:9090
+  query: |
+    sum(rate(request_duration_seconds_count{job="my-app",code!~"5.*"}[1m]))
+    /
+    sum(rate(request_duration_seconds_count{job="my-app"}[1m])) * 100
+---
+apiVersion: flagger.app/v1beta1
+kind: MetricTemplate
+metadata:
+  name: my-app-duration
+  namespace: istio-system
+spec:
+  provider:
+    type: prometheus
+    address: http://prometheus.monitoring:9090
+  query: |
+    histogram_quantile(0.99,
+      sum(rate(request_duration_seconds_bucket{job="my-app"}[1m])) by (le)) * 1000
+---
+apiVersion: flagger.app/v1beta1
+kind: AnalysisTemplate
+metadata:
+  name: my-app-analysis
+  namespace: default
+spec:
+  interval: 1m
+  threshold: 5
+  maxWeight: 50
+  metrics:
+    - name: request-success-rate
+      templateRef:
+        name: my-app-success-rate
+        namespace: istio-system
+      thresholdRange:
+        min: 99
+    - name: request-duration
+      templateRef:
+        name: my-app-duration
+        namespace: istio-system
+      thresholdRange:
+        max: 500
+---
+apiVersion: flagger.app/v1beta1
+kind: Canary
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  # Target the existing Deployment; Flagger creates a ClusterIP service
+  # and shifts weights between primary and canary ReplicaSets.
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: my-app
+  service:
+    port: 80
+    # targetPort: http            # uncomment if Service targets a named port
+    # portDiscovery: true         # auto-detect container port
+  analysis:
+    interval: 1m
+    threshold: 10
+    maxWeight: 50
+    stepWeight: 10               # shift 10% -> 20% -> ... -> 100%
+    metrics:
+      - name: request-success-rate
+        templateRef:
+          name: my-app-success-rate
+          namespace: istio-system
+      - name: request-duration
+        templateRef:
+          name: my-app-duration
+          namespace: istio-system
+    # webhooks:                  # optional approval/gate hooks
+    #   - name: load-test
+    #     type: pre-rollout
+    #     url: http://flagger-loadtester.test/
+    #     timeout: 5s
+    #     metadata:
+    #       cmd: "hey -z 1m -q 10 -c 2 http://my-app-canary:80/"

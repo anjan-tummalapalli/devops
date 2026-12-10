@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------------
+# KEDA ScaledObject — event-driven autoscaling on top of the HPA.
+# Prerequisite: helm install keda kedacore/keda -n keda
+# Triggers compose: any of cpu/memory/external/cron/scalers fire scaling.
+# ---------------------------------------------------------------------------
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: my-app-scaledobject
+  namespace: default
+  labels:
+    app.kubernetes.io/name: my-app
+spec:
+  scaleTargetRef:
+    name: my-app                 # Deployment name (k8s/02-deployment.yaml)
+  minReplicaCount: 2             # keep >= PDB minAvailable expectations
+  maxReplicaCount: 10
+  pollingInterval: 30            # seconds between trigger evaluations
+  cooldownPeriod: 300            # seconds before scaling back to 0/min
+  advanced:
+    horizontalPodAutoscalerConfig:
+      # KEDA-managed HPA name; omit to reuse behavior from k8s/05 file
+      name: keda-hpa-my-app
+  triggers:
+    # CPU trigger (requires metrics-server)
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+
+    # Example: scale on queue depth from an external metric
+    # - type: prometheus
+    #   metadata:
+    #     serverAddress: http://prometheus.monitoring:9090
+    #     metricName: http_requests_pending
+    #     threshold: "100"
+    #     query: sum(http_requests_pending{app="my-app"})
+
+    # Example: cron-based scale-up for batch windows
+    # - type: cron
+    #   metadata:
+    #     timezone: UTC
+    #     start: 0 8 * * 1-5     # 08:00 UTC weekdays
+    #     end: 0 18 * * 1-5      # 18:00 UTC weekdays
+    #     desiredReplicas: "5"

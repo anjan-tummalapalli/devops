@@ -1,0 +1,23 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: devops
+# Single-node cluster; bump to 3 for multi-node HA testing:
+# nodes:
+#   - role: control-plane
+#   - role: worker
+#   - role: worker
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      # Allow local registry / LoadBalancer-ish services for dev
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      # Host port -> node port (use with a NodePort/LoadBalancer service,
+      # e.g. change k8s/03-service.yaml type to NodePort nodePort: 30080)
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP

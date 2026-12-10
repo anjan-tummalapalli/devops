@@ -1,0 +1,39 @@
+# Velero Helm values — install with:
+#   helm repo add vmware-tanzu https://vmware-tanzu.github.io/helm-charts
+#   helm install velero vmware-tanzu/velero -n velero --create-namespace \
+#     -f k8s/addons/velero/values.yaml
+# Backs up cluster resources + PV snapshots to S3 (uses the same
+# AWS credentials/IRSA as the rest of the stack).
+
+configuration:
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: my-app-velero-backup-bucket   # create beforehand
+      default: true
+      config:
+        region: us-east-1
+        # s3Url: s3-us-east-1.amazonaws.com  # custom endpoint if needed
+  volumeSnapshotLocation:
+    - name: default
+      provider: aws
+      config:
+        region: us-east-1
+  # credentials via IRSA: annotate the velero SA with
+  # eks.amazonaws.com/role-arn instead of static keys:
+  #   kubectl annotate sa velero -n velero \
+  #     eks.amazonaws.com/role-arn=arn:aws:iam::123456789012:role/velero-role
+
+# Daily backup schedule (creates a Schedule CR; see backup-schedule.yaml
+# for an alternative Schedule manifest if you prefer kubectl apply)
+schedules:
+  daily-full:
+    disabled: false
+    schedule: "0 2 * * *"        # 02:00 UTC daily
+    useOwnerReferencesInBackup: false
+    template:
+      ttl: 720h0m0s              # retain backups 30 days
+      includedNamespaces:
+        - "*"
+      snapshotVolumes: true
+      defaultVolumesToFsBackup: false

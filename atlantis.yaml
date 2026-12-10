@@ -1,0 +1,29 @@
+# Atlantis server-side Terraform/OpenTofu automation.
+# Install Atlantis (helm chart runatlantis/atlantis or docker), point it at
+# this repo, and PR comments like `atlantis plan` / `atlantis apply`
+# will run terraform workflows per directory.
+version: 3
+
+projects:
+  - name: devops-infra
+    dir: terraform
+    workspace: default
+    terraform_version: v1.9.0
+    workflow: custom
+    autoplan:
+      enabled: true
+      when_modified:
+        - "terraform/*.tf"
+        - "terraform/*.tfvars"
+
+workflows:
+  custom:
+    plan:
+      steps:
+        - init
+        - plan:
+            extra_args: ["-input=false", "-lock-timeout=5m"]
+    apply:
+      steps:
+        - apply:
+            extra_args: ["-input=false", "-auto-approve=false"]
