@@ -13,6 +13,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── ci-cd.yml                # Lightweight polyglot CI + GHCR workflow
 │       └── security-scan.yml        # Hadolint, Trivy, Gitleaks, TFLint, Checkov
 ├── .pre-commit-config.yaml
+├── .trivyignore                   # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
 ├── Dockerfile
 ├── .dockerignore
 ├── docker-compose.yml               # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel
@@ -78,7 +79,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
 | **Prometheus, Grafana, Loki & OTel** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), and OpenTelemetry OTLP collector |
-| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`sonar-project.properties`](sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
+| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`.trivyignore`](.trivyignore), [`sonar-project.properties`](sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
@@ -94,11 +95,12 @@ Production-grade Kubernetes manifests are located in [`k8s/`](k8s/) and are auto
 | [`k8s/02-deployment.yaml`](k8s/02-deployment.yaml) | `Deployment` | Zero-downtime `RollingUpdate` (`maxUnavailable: 0`), non-root hardened `securityContext` (`readOnlyRootFilesystem: true`, dropped capabilities, `seccompProfile: RuntimeDefault`), `emptyDir` mounts, AZ `topologySpreadConstraints`, `podAntiAffinity`, `startupProbe`/`readinessProbe`/`livenessProbe`, resource requests/limits, and `preStop` graceful drain |
 | [`k8s/03-service.yaml`](k8s/03-service.yaml) | `Service` | `ClusterIP` service routing port `80` → `8080` (`http`) with Prometheus scrape annotations |
 | [`k8s/04-ingress.yaml`](k8s/04-ingress.yaml) | `Ingress` | AWS Load Balancer Controller (`alb`) ingress with HTTPS redirect, ACM TLS certificate annotation, and `/readyz` health checks |
-| [`k8s/05-autoscaling-pdb.yaml`](k8s/05-autoscaling-pdb.yaml) | `HorizontalPodAutoscaler`, `PodDisruptionBudget` | Scales `2–10` replicas on CPU (`70%`) and memory (`80%`) with stabilization windows, plus `minAvailable: 1` PDB for node drains/upgrades |
+| [`k8s/05-autoscaling-pdb.yaml`](k8s/05-autoscaling-pdb.yaml) | `HorizontalPodAutoscaler`, `PodDisruptionBudget` | Scales `2–10` replicas on CPU (`70%`) and memory (`80%`) with stabilization windows, plus `minAvailable: 1` PDB with `unhealthyPodEvictionPolicy: AlwaysAllow` for node drains/upgrades. Inline comments document all `autoscaling/v2` HPA metric types (Resource, Pods, Object, External, ContainerResource) with examples |
 | [`k8s/06-network-policy.yaml`](k8s/06-network-policy.yaml) | `NetworkPolicy` | Restricts ingress to port `8080` and egress to CoreDNS (`kube-system:53`), HTTPS (`443`), and PostgreSQL (`5432`) |
 
 ### EKS Cluster Prerequisites / Dependencies
 
+- **Cluster API Access**: The EKS endpoint is private-only (`cluster_endpoint_public_access = false` in Terraform). `kubectl`/CI deploys require VPN, a bastion, or re-enabling public access restricted via `cluster_endpoint_public_access_cidrs`.
 - **AWS Load Balancer Controller**: Required for `ingressClassName: alb` in [`k8s/04-ingress.yaml`](k8s/04-ingress.yaml) (along with a valid ACM certificate ARN and `host`).
 - **Kubernetes Metrics Server**: Required for `HorizontalPodAutoscaler` (`autoscaling/v2`) in [`k8s/05-autoscaling-pdb.yaml`](k8s/05-autoscaling-pdb.yaml).
 - **NetworkPolicy Enforcement**: Requires Amazon VPC CNI Network Policy support (or Calico/Cilium) for [`k8s/06-network-policy.yaml`](k8s/06-network-policy.yaml).

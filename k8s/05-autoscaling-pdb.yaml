@@ -9,6 +9,68 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: my-app
+  # ------------------------------------------------------------------
+  # HPA metrics (autoscaling/v2) — `metrics` is a list; all entries are
+  # combined and the HPA scales to satisfy the one requiring the most
+  # replicas. Supported metric types:
+  #
+  # 1. Resource metrics (cpu / memory) — most common:
+  #    - type: Resource
+  #      resource:
+  #        name: cpu | memory
+  #        target:
+  #          type: Utilization          # % of requests (recommended)
+  #          averageUtilization: 70
+  #          # type: AverageValue       # absolute value per pod
+  #          # averageValue: 500m
+  #
+  # 2. Pods metrics — custom per-pod metric exposed via pod annotations:
+  #    - type: Pods
+  #      pods:
+  #        metric:
+  #          name: pods.example.com/queue-depth
+  #        target:
+  #          type: AverageValue
+  #          averageValue: "30"
+  #
+  # 3. Object metrics — a single cluster-scoped metric (e.g. RabbitMQ queue):
+  #    - type: Object
+  #      object:
+  #        metric:
+  #          name: example.com/requests-per-second
+  #        describedObject:
+  #          apiVersion: v1
+  #          kind: ConfigMap
+  #          name: my-config
+  #        target:
+  #          type: Value
+  #          value: "500"
+  #
+  # 4. External metrics — cluster-wide custom/external metrics via
+  #    metrics-apiserver adapters (e.g. Prometheus Adapter, KEDA):
+  #    - type: External
+  #      external:
+  #        metric:
+  #          name: datadogmetric@myapp:requests-per-second
+  #        target:
+  #          type: AverageValue
+  #          averageValue: "100"
+  #
+  # 5. Container resource metrics — target a specific container only:
+  #    - type: ContainerResource
+  #      containerResource:
+  #        container: my-app
+  #        resource:
+  #          name: cpu | memory
+  #          target:
+  #            type: Utilization
+  #            averageUtilization: 70
+  #
+  # Other tunables:
+  #   minReplicas / maxReplicas          — replica bounds
+  #   behavior.scaleUp/scaleDown         — stabilization windows &
+  #                                        scaling policies (Percent/Pods)
+  # ------------------------------------------------------------------
   minReplicas: 2
   maxReplicas: 10
   behavior:
@@ -45,7 +107,14 @@ metadata:
   labels:
     app.kubernetes.io/name: my-app
 spec:
+  # Keep at least 1 healthy pod serving during voluntary disruptions
+  # (node drains, cluster upgrades, kubectl drain). Use maxUnavailable
+  # instead for percentage/fixed-count budgets, e.g. maxUnavailable: 25%.
   minAvailable: 1
+  # v1.27+ (GA in v1.31): AlwaysAllow lets the Eviction API remove pods
+  # that are already NotReady/Failed without counting them against
+  # minAvailable, so a crash-looping pod can't block node drains.
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/name: my-app
