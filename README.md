@@ -16,14 +16,14 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── .trivyignore                   # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
 ├── Dockerfile
 ├── .dockerignore
-├── docker-compose.yml               # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel
+├── docker-compose.yml               # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel, Splunk + UF
 ├── sonar-project.properties         # SonarCloud / SonarQube configuration
 ├── k8s/                             # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
 ├── gitops/argocd-application.yaml   # Argo CD GitOps Application
 ├── policies/                        # Kyverno ClusterPolicy & External Secrets Operator
 ├── terraform/                       # AWS VPC, ECR, EKS, EC2, and S3 modules (main.tf, variables.tf, outputs.tf)
-├── monitoring/                      # Prometheus, alert rules, Grafana datasources, OTel collector
+├── monitoring/                      # Prometheus, alerts, Grafana datasources, OTel collector, Splunk configs
 └── tests/load/k6-smoke-test.js      # k6 smoke & load test
 ```
 
@@ -71,18 +71,31 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) | Platform-independent polyglot CI/CD pipelines (`ubuntu-latest` & `windows-latest`), ECR/GHCR push, EKS/ECS/EC2 deploy, and failure email alerts |
 | **Docker** | [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
-| **Docker Compose** | [`docker-compose.yml`](docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, and OpenTelemetry Collector |
+| **Docker Compose** | [`docker-compose.yml`](docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
 | **Terraform (IaC)** | [`terraform/main.tf`](terraform/main.tf), [`terraform/variables.tf`](terraform/variables.tf), [`terraform/outputs.tf`](terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), and SSM-managed EC2 (`terraform-aws-modules/ec2-instance`) |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
-| **Prometheus, Grafana, Loki & OTel** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), and OpenTelemetry OTLP collector |
+| **Prometheus, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder with `inputs.conf`/`outputs.conf`/`indexes.conf`/`props.conf`; Splunk Cloud HEC option documented) |
 | **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`.trivyignore`](.trivyignore), [`sonar-project.properties`](sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
+
+## Splunk Log Management (`monitoring/splunk/`)
+
+The compose stack includes a local Splunk Enterprise indexer and a Universal Forwarder (UF) for log aggregation:
+
+| Component | Image / Files | Details |
+| --- | --- | --- |
+| **Splunk indexer** | `splunk/splunk:9.2.1` (`splunk` service) | Web UI on `:8000` (admin / `SPLUNK_PASSWORD` env, default `changeme`), forwarder input on `:9997`, management on `:8089` |
+| **Universal Forwarder** | `splunk/universalforwarder:10.2.1` (`splunk-uf` service) | Tails `/var/log/my-app` (shared `applogs` volume) and ships to the indexer via [`outputs.conf`](monitoring/splunk/outputs.conf) |
+| **Index & parsing config** | [`indexes.conf`](monitoring/splunk/indexes.conf), [`props.conf`](monitoring/splunk/props.conf) | Creates `myapp`/`myapp_aws` indexes and JSON sourcetype parsing |
+| **Forwarder config** | [`inputs.conf`](monitoring/splunk/inputs.conf), [`outputs.conf`](monitoring/splunk/outputs.conf) | `myapp:json` sourcetype → `myapp` index; includes a commented Splunk Cloud HEC example |
+
+The `app` service mounts the `applogs` volume at `/var/log/my-app` — have the application write structured JSON logs there and they will appear in Splunk automatically. For Splunk Cloud, swap the UF `outputs.conf` `tcpout` group for the commented `[http]` HEC stanza.
 
 ## Kubernetes Manifests (`k8s/`)
 

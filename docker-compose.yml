@@ -11,6 +11,9 @@ services:
       APP_PORT: "8080"
       LOG_LEVEL: debug
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/myapp?sslmode=disable
+    volumes:
+      # App writes structured JSON logs here; the Splunk UF tails this dir
+      - applogs:/var/log/my-app
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,6 +70,36 @@ services:
       - loki
     restart: unless-stopped
 
+  splunk:
+    image: splunk/splunk:9.2.1
+    container_name: my-app-splunk
+    environment:
+      SPLUNK_START_ARGS: --accept-license --answer-yes --no-prompt
+      SPLUNK_PASSWORD: changeme
+    ports:
+      - "8000:8000"   # Splunk Web UI
+      - "8089:8089"   # Management port
+      - "9997:9997"   # Universal Forwarder input
+    volumes:
+      - splunkdata:/opt/splunk/var
+      - ./monitoring/splunk/indexes.conf:/opt/splunk/etc/system/local/indexes.conf:ro
+      - ./monitoring/splunk/props.conf:/opt/splunk/etc/system/local/props.conf:ro
+    restart: unless-stopped
+
+  splunk-uf:
+    image: splunk/universalforwarder:10.2.1
+    container_name: my-app-splunk-uf
+    environment:
+      SPLUNK_START_ARGS: --accept-license --answer-yes
+      SPLUNK_PASSWORD: changeme
+    volumes:
+      - ./monitoring/splunk/inputs.conf:/opt/splunk/etc/system/local/inputs.conf:ro
+      - ./monitoring/splunk/outputs.conf:/opt/splunk/etc/system/local/outputs.conf:ro
+      - applogs:/var/log/my-app:ro
+    depends_on:
+      - splunk
+    restart: unless-stopped
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.108.0
     container_name: my-app-otel
@@ -82,3 +115,5 @@ services:
 volumes:
   pgdata:
   grafanadata:
+  splunkdata:
+  applogs:
