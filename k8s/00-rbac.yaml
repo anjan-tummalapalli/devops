@@ -1,3 +1,18 @@
+# ---------------------------------------------------------------------------
+# RBAC & ServiceAccount — tunable items:
+#
+# ServiceAccount:
+#   metadata.annotations."eks.amazonaws.com/role-arn" — IRSA role for AWS creds
+#   automountServiceAccountToken — set false to block K8s API token mounts
+#
+# Role rules — scope tightly (apiGroups/resources/resourceNames/verbs):
+#   verbs: get | list | watch | create | update | patch | delete | deletecollection | *
+#   resources: configmaps | secrets | pods | deployments | ... (or "*" / "pods/*")
+#   resourceNames — restrict to specific object names (omit for all)
+#
+# RoleBinding subjects — add ServiceAccount / User / Group entries as needed.
+# For cluster-wide permissions use ClusterRole + ClusterRoleBinding instead.
+# ---------------------------------------------------------------------------
 apiVersion: v1
 kind: ServiceAccount
 metadata:

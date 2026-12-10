@@ -1,3 +1,29 @@
+# ---------------------------------------------------------------------------
+# Deployment — tunable items:
+#
+# spec.replicas                    — desired pod count (HPA can override)
+# spec.revisionHistoryLimit        — old ReplicaSets kept for rollback
+# spec.strategy                    — RollingUpdate (maxSurge/maxUnavailable)
+#                                    or Recreate
+# spec.minReadySeconds             — delay before new pods count as ready
+# spec.progressDeadlineSeconds     — max time for rollout to finish
+#
+# template.spec fields:
+#   serviceAccountName, automountServiceAccountToken, hostNetwork/DNS options
+#   securityContext                 — runAsNonRoot, runAsUser/Group, fsGroup,
+#                                     seccompProfile, supplementalGroups
+#   terminationGracePeriodSeconds   — SIGTERM→SIGKILL window
+#   topologySpreadConstraints       — spread pods across zones/nodes
+#   affinity / nodeSelector / tolerations — scheduling control
+#   containers[].resources          — requests/limits (cpu, memory, ephemeral-storage)
+#   containers[].env / envFrom      — ConfigMap/Secret injection, fieldRef, valueFrom
+#   containers[].probes             — startupProbe / readinessProbe / livenessProbe
+#                                     (exec | httpGet | tcpSocket | grpc)
+#   containers[].lifecycle          — postStart / preStop hooks
+#   containers[].volumeMounts       — mount volumes into the container
+#   volumes                         — emptyDir | configMap | secret | pvc | hostPath
+#   imagePullSecrets                — private registry credentials
+# ---------------------------------------------------------------------------
 apiVersion: apps/v1
 kind: Deployment
 metadata:

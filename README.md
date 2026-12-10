@@ -86,7 +86,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 
 ## Kubernetes Manifests (`k8s/`)
 
-Production-grade Kubernetes manifests are located in [`k8s/`](k8s/) and are automatically applied by the `deploy-to-eks` job (`kubectl apply -n <EKS_NAMESPACE> -f k8s/`) followed by `kubectl set image` and `kubectl rollout status`.
+Production-grade Kubernetes manifests are located in [`k8s/`](k8s/) and are automatically applied by the `deploy-to-eks` job (`kubectl apply -n <EKS_NAMESPACE> -f k8s/`) followed by `kubectl set image` and `kubectl rollout status`. Each manifest file includes header comments documenting its tunable fields (e.g. HPA metric types, ALB ingress annotations, NetworkPolicy selectors, security contexts).
 
 | File | Resources | Purpose & Key Features |
 | --- | --- | --- |

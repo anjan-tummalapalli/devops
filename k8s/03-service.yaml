@@ -1,3 +1,17 @@
+# ---------------------------------------------------------------------------
+# Service — tunable items:
+#
+# spec.type        — ClusterIP (default, internal) | NodePort | LoadBalancer
+#                    | ExternalName
+# spec.clusterIP   — pin a specific cluster IP (ClusterIP only)
+# spec.sessionAffinity — None | ClientIP (sticky sessions)
+# spec.externalTrafficPolicy — Cluster | Local (preserve client source IP)
+# spec.internalTrafficPolicy  — same, for in-cluster traffic
+# spec.ipFamilies / ipFamilyPolicy — IPv4/IPv6 preference
+# spec.ports[]     — port (service) → targetPort (pod port or name),
+#                    protocol TCP|UDP|SCTP, nodePort (NodePort/LoadBalancer)
+# metadata.annotations — cloud LB annotations (see 04-ingress.yaml for ALB)
+# ---------------------------------------------------------------------------
 apiVersion: v1
 kind: Service
 metadata:

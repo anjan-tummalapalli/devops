@@ -1,3 +1,19 @@
+# ---------------------------------------------------------------------------
+# NetworkPolicy — tunable items:
+#
+# spec.podSelector        — which pods this policy applies to
+# spec.policyTypes        — Ingress | Egress | both (omit = both directions
+#                           allowed unless rules exist)
+# spec.ingress[] / egress[] rules:
+#   ports                  — protocol (TCP|UDP|SCTP) + port or port range
+#   from / to              — peer selectors (combine any of):
+#     podSelector          — pods with matching labels (same namespace)
+#     namespaceSelector    — pods/namespaces matching labels
+#     ipBlock              — CIDR ranges (except CIDR to exclude)
+# Note: an empty ingress: [] / egress: [] list DENIES all traffic of that
+# type; omitting the key leaves it unrestricted.
+# Requires a network policy enforcer (VPC CNI network policy, Calico, Cilium).
+# ---------------------------------------------------------------------------
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

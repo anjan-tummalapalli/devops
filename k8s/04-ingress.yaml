@@ -1,3 +1,24 @@
+# ---------------------------------------------------------------------------
+# Ingress (AWS ALB via AWS Load Balancer Controller) — tunable annotations:
+#
+# alb.ingress.kubernetes.io/scheme            — internet-facing | internal
+# alb.ingress.kubernetes.io/target-type       — ip (pod IPs) | instance (nodes)
+# alb.ingress.kubernetes.io/listen-ports      — HTTP/HTTPS port mapping
+# alb.ingress.kubernetes.io/ssl-redirect      — "443" forces HTTPS
+# alb.ingress.kubernetes.io/certificate-arn   — ACM cert ARN(s), comma-separated
+# alb.ingress.kubernetes.io/healthcheck-path/-interval-seconds/
+#   healthy-threshold-count/-unhealthy-threshold-count — ALB target health
+# alb.ingress.kubernetes.io/group.name        — share one ALB across ingresses
+# alb.ingress.kubernetes.io/group.order       — rule priority within group
+# alb.ingress.kubernetes.io/wafv2-acl-arn     — attach WAFv2 web ACL
+# alb.ingress.kubernetes.io/load-balancer-attributes — idle timeout, access logs,
+#   deletion protection, etc.
+# alb.ingress.kubernetes.io/manage-backend-security-group-rules — SG automation
+#
+# spec.ingressClassName — alb | nginx | ... (must match installed controller)
+# spec.rules[].host + paths[].pathType — Exact | Prefix | ImplementationSpecific
+# spec.tls — cert-manager / ACM cert refs for TLS termination
+# ---------------------------------------------------------------------------
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

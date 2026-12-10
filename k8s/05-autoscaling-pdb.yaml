@@ -9,8 +9,25 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: my-app
-  # ------------------------------------------------------------------
-  # HPA metrics (autoscaling/v2) — `metrics` is a list; all entries are
+# ---------------------------------------------------------------------------
+# PodDisruptionBudget — tunable items (policy/v1):
+#
+# spec.minAvailable      — minimum healthy pods during voluntary disruption
+#                          (absolute number or percentage, e.g. "50%")
+# spec.maxUnavailable    — alternative: max pods that may be unavailable
+#                          (mutually exclusive with minAvailable)
+# spec.unhealthyPodEvictionPolicy — AlwaysAllow | IfHealthyBudget (v1.27+):
+#                          whether NotReady pods count against the budget
+# spec.selector          — pod labels this budget applies to
+#
+# HorizontalPodAutoscaler (autoscaling/v2) — tunable items:
+#   minReplicas / maxReplicas          — replica bounds
+#   behavior.scaleUp/scaleDown         — stabilization windows & scaling
+#                                        policies (Percent/Pods/Add)
+#   metrics[]                           — see metric-type comments below
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# HPA metrics (autoscaling/v2) — `metrics` is a list; all entries are
   # combined and the HPA scales to satisfy the one requiring the most
   # replicas. Supported metric types:
   #

@@ -1,3 +1,15 @@
+# ---------------------------------------------------------------------------
+# Config & Secrets — tunable items:
+#
+# ConfigMap.data — arbitrary key/value env vars consumed via envFrom.
+#   Tip: set `immutable: true` for ConfigMaps that never change to allow
+#   kubelet caching; changes then require a new ConfigMap name.
+#
+# Secret.stringData / data — base64-encoded or plaintext secrets.
+#   type: Opaque | kubernetes.io/tls | kubernetes.io/dockerconfigjson | ...
+#   Prefer External Secrets Operator / Secrets Store CSI Driver in production
+#   (see policies/external-secrets.yaml) instead of committing placeholders.
+# ---------------------------------------------------------------------------
 apiVersion: v1
 kind: ConfigMap
 metadata:
