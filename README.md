@@ -1,6 +1,6 @@
 # Universal GitHub CI/CD Pipeline
 
-A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml)) that **supports all active build types** across Linux and Windows runners. It automatically detects the language/framework in any repository, runs builds and tests on the appropriate runner (`ubuntu-latest` or `windows-latest`), builds and pushes Docker images to Amazon ECR, and deploys to Amazon EKS (with ECS and EC2 deployment jobs also included).
+A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml)) that **supports all active build types** across Linux and Windows runners. It triggers on pushes and pull requests to `main`/`master`/`develop`, plus manual `workflow_dispatch` (with an optional `deploy` flag). It automatically detects the language/framework in any repository, runs builds and tests on the appropriate runner (`ubuntu-latest` or `windows-latest`), builds and pushes Docker images to Amazon ECR and GitHub Container Registry (GHCR), and deploys to Amazon EKS (with ECS and EC2 deployment jobs also included).
 
 ## Repository Structure
 
@@ -9,8 +9,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── .github/
 │   ├── dependabot.yml
 │   └── workflows/
-│       ├── CI-CD pipeline.yml       # Main polyglot CI/CD + ECR/EKS/ECS/EC2 + email alerts
-│       ├── ci-cd.yml                # Lightweight polyglot CI + GHCR workflow
+│       ├── CI-CD pipeline.yml       # Main polyglot CI/CD + ECR/EKS/ECS/EC2/GHCR + email alerts
 │       └── security-scan.yml        # Hadolint, Trivy, Gitleaks, TFLint, Checkov
 ├── .pre-commit-config.yaml
 ├── .trivyignore                   # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
@@ -30,7 +29,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ## Key Highlights
 
 - **Platform-Independent Builds**: Dynamically selects `ubuntu-latest` or `windows-latest` per detected project via the matrix `os` field, supporting single-stack and multi-stack repositories seamlessly.
-- **Supports All Active Build Types**: Automatically detects and builds Java (Maven & Gradle), .NET / Windows (`*.sln`, `*.csproj`, `*.fsproj`, `*.vbproj`), Windows native C/C++ (MSBuild `*.vcxproj`), Node.js (`npm`, `yarn`, `pnpm`), Python, Go, and Docker.
+- **Supports All Active Build Types**: Automatically detects and builds Java (Maven & Gradle, with `mvnw`/`gradlew` wrapper support and dependency caching), Rust (`Cargo.toml` with `cargo` + `rust-cache`), .NET / Windows (`*.sln`, `*.csproj`, `*.fsproj`, `*.vbproj`), Windows native C/C++ (MSBuild `*.vcxproj`), Node.js (`npm`, `yarn`, `pnpm`), Python (incl. `Pipfile`/`requirements-dev.txt`), Go, and Docker.
 - **Container & Kubernetes Delivery**: Builds Docker images, pushes to Amazon ECR, and rolls out updates to Amazon EKS (with ECS and EC2 deployment jobs also included).
 - **Failure Email Alerts**: Automatically sends an SMTP email notification (`notify-failure`) with run details and per-job statuses if any build or deployment job fails.
 
@@ -38,14 +37,15 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 
 | Stack | Detection Files & Purpose | Runner OS | Build & Test Commands |
 | --- | --- | --- | --- |
-| **Java (Maven)** | `pom.xml` (Maven Project Object Model) | `ubuntu-latest` | `mvn -B verify` |
-| **Java / Kotlin (Gradle)** | `build.gradle` (Groovy DSL), `build.gradle.kts` (Kotlin DSL) | `ubuntu-latest` | `gradle build` |
+| **Java (Maven)** | `pom.xml` (Maven Project Object Model) | `ubuntu-latest` | `./mvnw -B verify` or `mvn -B verify` (Maven cache enabled) |
+| **Java / Kotlin (Gradle)** | `build.gradle` (Groovy DSL), `build.gradle.kts` (Kotlin DSL) | `ubuntu-latest` | `./gradlew build` or `gradle build` (Gradle cache enabled) |
 | **Windows / .NET** | `*.sln` (Solution), `*.csproj` (C#), `*.fsproj` (F#), `*.vbproj` (VB.NET) | `windows-latest` | `dotnet restore`, `dotnet build`, `dotnet test` |
 | **Windows C/C++ (MSBuild)** | `*.vcxproj` (Visual C++ MSBuild project) | `windows-latest` | `nuget restore` (for `.sln`), `msbuild /m /p:Configuration=Release` |
-| **Node.js** (`npm`, `yarn`, `pnpm`) | `package.json` (manifest), `pnpm-lock.yaml`, `yarn.lock`, `package-lock.json` | `ubuntu-latest` | Installs deps, runs `npm run build` and `npm test --if-present` |
-| **Python** | `pyproject.toml` (PEP 517/518), `requirements.txt` (pip), `setup.py` (setuptools) | `ubuntu-latest` | Installs deps, runs `pytest` |
+| **Node.js** (`npm`, `yarn`, `pnpm`) | `package.json` (manifest), `pnpm-lock.yaml`, `yarn.lock`, `package-lock.json` | `ubuntu-latest` | `npm ci`/`install`, `pnpm`/`yarn install`, then conditional `lint`/`build`/`test` scripts |
+| **Python** | `pyproject.toml` (PEP 517/518), `requirements.txt` + `requirements-dev.txt` (pip), `setup.py` (setuptools), `Pipfile` (pipenv) | `ubuntu-latest` | Installs deps (`pip` cache), runs `pytest` with `unittest` fallback |
 | **Go** | `go.mod` (Go module manifest) | `ubuntu-latest` | `go test -v ./...`, `go build ./...` |
-| **Docker (ECR & EKS)** | `Dockerfile` (container build instructions) | `ubuntu-latest` | Builds & pushes image to Amazon ECR, deploys to Amazon EKS |
+| **Rust** | `Cargo.toml` (Cargo package manifest) | `ubuntu-latest` | `cargo test --verbose`, `cargo build --release` (with `rust-cache`) |
+| **Docker (ECR, EKS & GHCR)** | `Dockerfile` (container build instructions) | `ubuntu-latest` | Builds & pushes image to Amazon ECR and GHCR (`sha`, branch, `latest` tags), deploys to Amazon EKS |
 
 ## How It Works
 
@@ -58,10 +58,12 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
    - `app_type`: Detected primary application type (`unknown` if none).
 2. **`build`**: Runs a matrix job across all detected stacks (`fail-fast: false`) on `ubuntu-latest` or `windows-latest`. Windows builds also upload `**/bin/Release/**` and `**/x64/Release/**` as workflow artifacts.
 3. **`unsupported`**: Fails with a clear message if `app_type == 'unknown'`.
-4. **`build-and-push-ecr`**: When `Dockerfile` is present and builds succeed, authenticates to AWS via OIDC, logs in to Amazon ECR, and pushes images tagged with `${{ github.sha }}` and `latest`.
-5. **`deploy-to-eks`**: Updates `kubeconfig` for the target EKS cluster, applies manifests from `k8s/` or `manifests/` if present, updates the deployment container image, and waits for `kubectl rollout status`.
-6. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS), `deploy-jar-to-ec2` (S3 + AWS SSM), and `deploy-to-ec2` (standalone Node.js on EC2 via S3 + systemd, no containers) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml).
-7. **`notify-failure`**: Runs whenever any build or deployment job fails (`always() && contains(needs.*.result, 'failure')`) and sends an email alert via SMTP with the branch, commit, run link, and per-job status breakdown.
+4. **`build-and-push-ecr`**: When `Dockerfile` is present and builds succeed (and the run is a `main` push or manual dispatch with `deploy=true`), authenticates to AWS via OIDC, logs in to Amazon ECR, and pushes images tagged with `${{ github.sha }}` and `latest`.
+5. **`publish-github-packages`**: Builds and pushes the same image to GHCR (`ghcr.io/<owner>/<repo>`) with `sha`, branch, and `latest` tags using the built-in `GITHUB_TOKEN` (`packages: write`).
+6. **`deploy-to-eks`**: Updates `kubeconfig` for the target EKS cluster, applies manifests from `k8s/` or `manifests/` if present, updates the deployment container image, and waits for `kubectl rollout status`.
+7. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS, supports `maven`/`gradle`/`docker`/`python`/`nodejs`/`rust` app types), `deploy-jar-to-ec2` (S3 + AWS SSM), `deploy-to-ec2` (standalone Node.js on EC2 via S3 + systemd, no containers), and `deploy-rust-to-ec2` (standalone Rust binary on EC2 via S3 + systemd) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml). All AWS deploy jobs require `ENABLE_AWS_DEPLOY=true` and only run on `main` pushes or manual dispatch with `deploy=true`.
+8. **`ci-gate`**: Aggregates `detect`/`build`/`unsupported` results and fails if any job failed (skipped is allowed for stacks not present).
+9. **`notify-failure`**: Runs whenever any build or deployment job fails (`always() && contains(needs.*.result, 'failure')`, gated by `ENABLE_EMAIL_ALERTS=true`) and sends an email alert via SMTP with the branch, commit, run link, and per-job status breakdown.
 
 ## DevOps Tools & Configurations
 
@@ -69,7 +71,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 
 | Tool | Files | Purpose & Configuration |
 | --- | --- | --- |
-| **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) | Platform-independent polyglot CI/CD pipelines (`ubuntu-latest` & `windows-latest`), ECR/GHCR push, EKS/ECS/EC2 deploy, and failure email alerts |
+| **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts |
 | **Docker** | [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
 | **Docker Compose** | [`docker-compose.yml`](docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
@@ -96,6 +98,16 @@ The compose stack includes a local Splunk Enterprise indexer and a Universal For
 | **Forwarder config** | [`inputs.conf`](monitoring/splunk/inputs.conf), [`outputs.conf`](monitoring/splunk/outputs.conf) | `myapp:json` sourcetype → `myapp` index; includes a commented Splunk Cloud HEC example |
 
 The `app` service mounts the `applogs` volume at `/var/log/my-app` — have the application write structured JSON logs there and they will appear in Splunk automatically. For Splunk Cloud, swap the UF `outputs.conf` `tcpout` group for the commented `[http]` HEC stanza.
+
+## EC2 Rust Binary Deployment (`deploy-rust-to-ec2`)
+
+For Rust projects (`Cargo.toml` detected), the `deploy-rust-to-ec2` job provides a container-free deployment path alongside the Node.js one:
+
+1. **Build**: `cargo build --release` (with `rust-cache`), then resolves the binary name via `cargo metadata` (handles `[[bin]]` overrides).
+2. **Upload**: Copies the binary to `s3://<S3_DEPLOY_BUCKET>/<commit-sha>/rust-app`.
+3. **Deploy via SSM**: Downloads the binary to `EC2_APP_DIR` (`/opt/my-app`), installs it as an unprivileged `appuser` executable, and runs it under a systemd unit (`EC2_SERVICE_NAME`) with `RUST_LOG=info` and `Restart=always`.
+
+No language runtime is required on the instance — the binary only needs a compatible libc (use a `x86_64-unknown-linux-musl` target for fully static builds). Same prerequisites as the Node.js deploy apply (SSM agent, instance profile with S3 read, `AWS_EC2_ROLE_ARN` with `ssm:SendCommand`/`s3:PutObject`, `ENABLE_AWS_DEPLOY=true`).
 
 ## Kubernetes Manifests (`k8s/`)
 

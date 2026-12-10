@@ -2,11 +2,20 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Run deployment jobs after tests pass"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   id-token: write
+  packages: write
 
 env:
   AWS_REGION: us-east-1
@@ -103,8 +112,10 @@ jobs:
           # Python
           # - pyproject.toml:   Modern Python project & packaging config (PEP 517/518)
           # - requirements.txt: pip dependency list
+          # - requirements-dev.txt: optional dev/test dependencies
           # - setup.py:         Legacy setuptools build/install script
-          if [ -f pyproject.toml ] || [ -f requirements.txt ] || [ -f setup.py ]; then
+          # - Pipfile:          pipenv dependency manifest
+          if [ -f pyproject.toml ] || [ -f requirements.txt ] || [ -f setup.py ] || [ -f Pipfile ]; then
             items+=('{"app_type":"python","os":"ubuntu-latest"}')
             app_type="python"
           fi
@@ -114,6 +125,13 @@ jobs:
           if [ -f go.mod ]; then
             items+=('{"app_type":"go","os":"ubuntu-latest"}')
             app_type="go"
+          fi
+
+          # Rust
+          # - Cargo.toml: Rust package manifest (Cargo build system)
+          if [ -f Cargo.toml ]; then
+            items+=('{"app_type":"rust","os":"ubuntu-latest"}')
+            app_type="rust"
           fi
 
           # Docker
@@ -166,6 +184,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: ${{ matrix.app_type == 'maven' && 'maven' || 'gradle' }}
 
       - name: Set up .NET
         if: matrix.app_type == 'dotnet'
@@ -192,6 +211,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Set up Go
         if: matrix.app_type == 'go'
@@ -199,14 +219,34 @@ jobs:
         with:
           go-version: 1.23.4
 
+      - name: Set up Rust
+        if: matrix.app_type == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        if: matrix.app_type == 'rust'
+        uses: Swatinem/rust-cache@v2
+
       # ---------- build + test ----------
       - name: Maven verify
         if: matrix.app_type == 'maven'
-        run: mvn -B verify
+        run: |
+          if [ -f ./mvnw ]; then
+            chmod +x ./mvnw
+            ./mvnw -B verify
+          else
+            mvn -B verify
+          fi
 
       - name: Gradle build
         if: matrix.app_type == 'gradle'
-        run: gradle build
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew build --no-daemon
+          else
+            gradle build
+          fi
 
       - name: .NET restore, build, test (Windows)
         if: matrix.app_type == 'dotnet'
@@ -240,18 +280,27 @@ jobs:
             **/x64/Release/**
           if-no-files-found: ignore
 
+      - name: Set up pnpm
+        if: matrix.app_type == 'npm' && matrix.pm == 'pnpm'
+        run: corepack enable
+
       - name: npm / pnpm / yarn install, lint, test, build
         if: matrix.app_type == 'npm'
         shell: bash
         run: |
-          case "${{ matrix.pm }}" in
+          PM="${{ matrix.pm }}"
+          [ "$PM" = "none" ] && PM="npm"
+          case "$PM" in
             pnpm) pnpm install ;;
             yarn) yarn install ;;
-            npm)  npm install ;;
-            *)    npm install ;;
+            *)    if [ -f package-lock.json ]; then npm ci; else npm install; fi ;;
           esac
-          npm run build
-          npm test --if-present
+          has_script() {
+            node -e "const p=require('./package.json');process.exit(p.scripts&&p.scripts['$1']?0:1)"
+          }
+          if has_script lint; then $PM run lint; fi
+          if has_script build; then $PM run build; fi
+          if has_script test; then $PM test; else echo "No test script defined; skipping tests."; fi
 
       - name: Python install & test
         if: matrix.app_type == 'python'
@@ -261,10 +310,23 @@ jobs:
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
           fi
+          if [ -f requirements-dev.txt ]; then
+            pip install -r requirements-dev.txt
+          fi
           if [ -f pyproject.toml ] || [ -f setup.py ]; then
             pip install -e .
           fi
-          pytest
+          if pytest; then
+            echo "Pytest suite passed."
+          else
+            code=$?
+            # pytest exit code 5 = no tests collected; fall back to unittest
+            if [ "$code" -eq 5 ]; then
+              python -m unittest discover
+            else
+              exit "$code"
+            fi
+          fi
 
       - name: Go test & build
         if: matrix.app_type == 'go'
@@ -272,6 +334,13 @@ jobs:
         run: |
           go test -v ./...
           go build ./...
+
+      - name: Rust test & build
+        if: matrix.app_type == 'rust'
+        shell: bash
+        run: |
+          cargo test --verbose
+          cargo build --release
 
   unsupported:
     name: Report unsupported application
@@ -290,12 +359,15 @@ jobs:
     name: Deploy container application to ECS
     needs: [detect, build]
     if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       vars.ENABLE_AWS_DEPLOY == 'true' &&
       (needs.detect.outputs.app_type == 'maven' ||
       needs.detect.outputs.app_type == 'gradle' ||
       needs.detect.outputs.app_type == 'docker' ||
       needs.detect.outputs.app_type == 'python' ||
-      needs.detect.outputs.app_type == 'nodejs')
+      needs.detect.outputs.app_type == 'nodejs' ||
+      needs.detect.outputs.app_type == 'rust')
     runs-on: ubuntu-latest
     environment: development
 
@@ -359,6 +431,8 @@ jobs:
     name: Deploy Java JAR to EC2
     needs: [detect, build]
     if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       vars.ENABLE_AWS_DEPLOY == 'true' &&
       (needs.detect.outputs.app_type == 'java-maven' ||
       needs.detect.outputs.app_type == 'java-gradle')
@@ -399,6 +473,8 @@ jobs:
     needs: [detect, build]
     if: |
       always() &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       vars.ENABLE_AWS_DEPLOY == 'true' &&
       needs.detect.outputs.has_docker == 'true' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped')
@@ -444,6 +520,8 @@ jobs:
     name: Deploy to Amazon EKS
     needs: [detect, build-and-push-ecr]
     if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       vars.ENABLE_AWS_DEPLOY == 'true' &&
       needs.detect.outputs.has_docker == 'true' &&
       needs.build-and-push-ecr.result == 'success'
@@ -488,6 +566,8 @@ jobs:
     name: Deploy Node.js app to EC2 (standalone)
     needs: [detect, build]
     if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       vars.ENABLE_AWS_DEPLOY == 'true' &&
       needs.detect.outputs.app_type == 'nodejs'
     runs-on: ubuntu-latest
@@ -665,17 +745,234 @@ jobs:
           echo "Timed out waiting for SSM command $COMMAND_ID"
           exit 1
 
+  deploy-rust-to-ec2:
+    name: Deploy Rust binary to EC2 (standalone)
+    needs: [detect, build]
+    if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      needs.detect.outputs.app_type == 'rust'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_EC2_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release
+
+          # Resolve the binary target name from Cargo metadata
+          # (handles [[bin]] name differing from package name)
+          BIN_NAME=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[0].targets[] | select(.kind | index("bin")) | .name' \
+            | head -n 1)
+          test -n "$BIN_NAME"
+
+          cp "target/release/$BIN_NAME" rust-app
+          ls -lh rust-app
+          echo "BIN_NAME=$BIN_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload binary to S3
+        run: |
+          aws s3 cp rust-app \
+            "s3://${{ env.S3_DEPLOY_BUCKET }}/${{ github.sha }}/rust-app"
+
+      - name: Deploy through AWS SSM
+        id: ssm-deploy
+        env:
+          BIN_NAME: ${{ env.BIN_NAME }}
+        run: |
+          set -euo pipefail
+
+          # Remote script: install the static-ish binary and run it
+          # under systemd. No language runtime needed on the instance
+          # (glibc-compatible; use musl target for fully static builds).
+          cat > /tmp/remote-deploy.sh <<'REMOTE_EOF'
+          set -euo pipefail
+          APP_DIR="__APP_DIR__"
+          SERVICE="__SERVICE__"
+          S3_URI="__S3_URI__"
+          BIN="__BIN_NAME__"
+
+          aws s3 cp "$S3_URI" "/tmp/$BIN"
+          mkdir -p "$APP_DIR"
+          install -m 0755 "/tmp/$BIN" "$APP_DIR/$BIN"
+          rm -f "/tmp/$BIN"
+
+          id -u appuser >/dev/null 2>&1 || useradd -r -s /sbin/nologin appuser
+          chown -R appuser:appuser "$APP_DIR"
+
+          cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
+          [Unit]
+          Description=Rust application ${SERVICE}
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=appuser
+          WorkingDirectory=${APP_DIR}
+          ExecStart=${APP_DIR}/${BIN}
+          Restart=always
+          RestartSec=5
+          Environment=RUST_LOG=info
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+
+          systemctl daemon-reload
+          systemctl enable "$SERVICE"
+          systemctl restart "$SERVICE"
+          sleep 2
+          systemctl --no-pager status "$SERVICE" --lines=0 || true
+          REMOTE_EOF
+
+          sed -i \
+            -e "s|__APP_DIR__|${EC2_APP_DIR}|g" \
+            -e "s|__SERVICE__|${EC2_SERVICE_NAME}|g" \
+            -e "s|__S3_URI__|s3://${S3_DEPLOY_BUCKET}/${GITHUB_SHA}/rust-app|g" \
+            -e "s|__BIN_NAME__|${BIN_NAME}|g" \
+            /tmp/remote-deploy.sh
+
+          B64_SCRIPT=$(base64 < /tmp/remote-deploy.sh | tr -d '\n')
+
+          COMMAND_ID=$(aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --targets "Key=instanceids,Values=${EC2_INSTANCE_ID}" \
+            --parameters "{\"commands\":[\"echo ${B64_SCRIPT} | base64 -d | bash\"]}" \
+            --comment "Deploy Rust binary ${GITHUB_SHA} to EC2" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+          echo "SSM command $COMMAND_ID sent to $EC2_INSTANCE_ID"
+
+          # Wait for the command to finish and surface failures
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || echo "Pending")
+            case "$STATUS" in
+              Success) echo "Deploy succeeded on EC2"; exit 0 ;;
+              Failed|TimedOut|Cancelled)
+                aws ssm get-command-invocation \
+                  --command-id "$COMMAND_ID" \
+                  --instance-id "$EC2_INSTANCE_ID" \
+                  --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
+                  --output json
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for SSM command $COMMAND_ID"
+          exit 1
+
+  ci-gate:
+    name: CI gate
+    needs: [detect, build, unsupported]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify all CI jobs succeeded or were skipped
+        shell: bash
+        run: |
+          results=(
+            "${{ needs.detect.result }}"
+            "${{ needs.build.result }}"
+            "${{ needs.unsupported.result }}"
+          )
+          for r in "${results[@]}"; do
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "CI check failed with job status: $r"
+              exit 1
+            fi
+          done
+          echo "All applicable CI checks passed."
+
+  publish-github-packages:
+    name: Publish image to GitHub Container Registry
+    needs: [detect, build]
+    if: |
+      needs.detect.outputs.has_docker == 'true' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deployment hook
+        run: |
+          echo "Image published to GHCR. Add your deployment command here (kubectl, helm, ssh, cloud CLI)."
+
   notify-failure:
     name: Send failure email notification
     needs:
       - detect
       - build
       - unsupported
+      - ci-gate
       - build-and-push-ecr
       - deploy-to-eks
       - deploy-container-to-ecs
       - deploy-jar-to-ec2
       - deploy-to-ec2
+      - deploy-rust-to-ec2
+      - publish-github-packages
     if: |
       always() &&
       vars.ENABLE_EMAIL_ALERTS == 'true' &&
@@ -705,8 +1002,11 @@ jobs:
             - detect: ${{ needs.detect.result }}
             - build: ${{ needs.build.result }}
             - unsupported: ${{ needs.unsupported.result }}
+            - ci-gate: ${{ needs.ci-gate.result }}
             - build-and-push-ecr: ${{ needs.build-and-push-ecr.result }}
             - deploy-to-eks: ${{ needs.deploy-to-eks.result }}
             - deploy-container-to-ecs: ${{ needs.deploy-container-to-ecs.result }}
             - deploy-jar-to-ec2: ${{ needs.deploy-jar-to-ec2.result }}
             - deploy-to-ec2: ${{ needs.deploy-to-ec2.result }}
+            - deploy-rust-to-ec2: ${{ needs.deploy-rust-to-ec2.result }}
+            - publish-github-packages: ${{ needs.publish-github-packages.result }}
