@@ -292,3 +292,156 @@ resource "aws_iam_role_policy_attachment" "backup" {
   role       = aws_iam_role.backup[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
 }
+
+# ---------------------------------------------------------------------------
+# Additional commonly-used AWS service modules (all opt-in via enable_* flags)
+# ---------------------------------------------------------------------------
+
+# SNS topic for application alerts/notifications
+module "sns_topic" {
+  count = var.enable_sns ? 1 : 0
+
+  source  = "terraform-aws-modules/sns/aws"
+  version = "~> 6.0"
+
+  name         = "${var.cluster_name}-alerts"
+  display_name = "${var.cluster_name} application alerts"
+}
+
+# SQS queue + dead-letter queue for async workloads
+module "sqs_queue" {
+  count = var.enable_sqs ? 1 : 0
+
+  source  = "terraform-aws-modules/sqs/aws"
+  version = "~> 4.0"
+
+  name = var.sqs_queue_name != "" ? var.sqs_queue_name : "${var.cluster_name}-queue"
+
+  visibility_timeout_seconds = 30
+  message_retention_seconds  = 345600 # 4 days
+  receive_wait_time_seconds  = 20     # long polling
+  sqs_managed_sse_enabled    = true
+
+  create_dlq     = true
+  dlq_name       = "${var.cluster_name}-queue-dlq"
+  redrive_policy = { maxReceiveCount = 5 }
+}
+
+# DynamoDB table (PAY_PER_REQUEST, PITR, encryption)
+module "dynamodb_table" {
+  count = var.enable_dynamodb ? 1 : 0
+
+  source  = "terraform-aws-modules/dynamodb-table/aws"
+  version = "~> 4.0"
+
+  name         = var.dynamodb_table_name != "" ? var.dynamodb_table_name : "${var.cluster_name}-table"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = var.dynamodb_hash_key
+
+  attributes = [
+    { name = var.dynamodb_hash_key, type = "S" }
+  ]
+
+  point_in_time_recovery_enabled = true
+  server_side_encryption_enabled = true
+}
+
+# ElastiCache Redis replication group in the VPC private subnets
+module "elasticache" {
+  count = var.enable_elasticache ? 1 : 0
+
+  source  = "terraform-aws-modules/elasticache/aws"
+  version = "~> 1.0"
+
+  replication_group_id = "${var.cluster_name}-redis"
+  description          = "Redis cache for ${var.cluster_name}"
+
+  engine         = "redis"
+  engine_version = var.elasticache_engine_version
+  node_type      = var.elasticache_node_type
+
+  create_subnet_group        = true
+  subnet_ids                 = module.vpc.private_subnets
+  security_group_ids         = [aws_security_group.ec2_app.id]
+  transit_encryption_enabled = true
+  auth_token                 = var.elasticache_auth_token
+  at_rest_encryption_enabled = true
+
+  create_replication_group   = true
+  num_cache_clusters         = 1
+  automatic_failover_enabled = false
+  apply_immediately          = true
+}
+
+# Lambda function (package supplied via S3 — see lambda_s3_package)
+module "lambda_function" {
+  count = var.enable_lambda ? 1 : 0
+
+  source  = "terraform-aws-modules/lambda/aws"
+  version = "~> 7.0"
+
+  function_name = var.lambda_function_name != "" ? var.lambda_function_name : "${var.cluster_name}-fn"
+  runtime       = var.lambda_runtime
+  handler       = var.lambda_handler
+  timeout       = 30
+  memory_size   = 256
+
+  s3_existing_package = length(var.lambda_s3_package) > 0 ? var.lambda_s3_package : null
+  store_on_s3         = false
+
+  environment_variables = var.lambda_environment_variables
+}
+
+# EFS file system with mount targets in each private subnet
+module "efs" {
+  count = var.enable_efs ? 1 : 0
+
+  source  = "terraform-aws-modules/efs/aws"
+  version = "~> 1.0"
+
+  name             = "${var.cluster_name}-efs"
+  performance_mode = "generalPurpose"
+  throughput_mode  = "bursting"
+  encrypted        = true
+
+  mount_targets = {
+    for subnet_id in module.vpc.private_subnets : subnet_id => {
+      subnet_id = subnet_id
+    }
+  }
+}
+
+# IAM role assumable by EC2 (attach policies via custom_role_policy_arns)
+module "app_iam_role" {
+  count = var.enable_app_iam_role ? 1 : 0
+
+  source  = "terraform-aws-modules/iam/aws//modules/iam-assumable-role"
+  version = "~> 5.0"
+
+  role_name               = "${var.cluster_name}-app-role"
+  trusted_role_services   = ["ec2.amazonaws.com"]
+  custom_role_policy_arns = var.app_role_policy_arns
+}
+
+# SSM Parameter Store entry for shared app config
+module "ssm_parameter" {
+  count = var.enable_ssm_parameter ? 1 : 0
+
+  source  = "terraform-aws-modules/ssm-parameter/aws"
+  version = "~> 1.0"
+
+  name  = "/${var.cluster_name}/app/config"
+  type  = "String"
+  value = jsonencode(var.ssm_parameter_values)
+}
+
+# CloudWatch log group for application logs
+module "app_log_group" {
+  count = var.enable_log_group ? 1 : 0
+
+  source  = "terraform-aws-modules/cloudwatch/aws//modules/log-group"
+  version = "~> 5.0"
+
+  name              = "/${var.cluster_name}/app"
+  retention_in_days = var.log_retention_days
+}

@@ -54,3 +54,53 @@ output "backup_vault_name" {
   description = "AWS Backup vault name (when enable_backup)"
   value       = try(aws_backup_vault.app[0].name, null)
 }
+
+output "sns_topic_arn" {
+  description = "SNS topic ARN (when enable_sns)"
+  value       = try(module.sns_topic[0].topic_arn, null)
+}
+
+output "sqs_queue_url" {
+  description = "SQS queue URL (when enable_sqs)"
+  value       = try(module.sqs_queue[0].queue_url, null)
+}
+
+output "sqs_dlq_arn" {
+  description = "SQS dead-letter queue ARN (when enable_sqs)"
+  value       = try(module.sqs_queue[0].dead_letter_queue_arn, null)
+}
+
+output "dynamodb_table_arn" {
+  description = "DynamoDB table ARN (when enable_dynamodb)"
+  value       = try(module.dynamodb_table[0].dynamodb_table_arn, null)
+}
+
+output "elasticache_primary_endpoint" {
+  description = "ElastiCache primary endpoint (when enable_elasticache)"
+  value       = try(module.elasticache[0].replication_group_primary_endpoint_address, null)
+}
+
+output "lambda_function_arn" {
+  description = "Lambda function ARN (when enable_lambda)"
+  value       = try(module.lambda_function[0].lambda_function_arn, null)
+}
+
+output "efs_dns_name" {
+  description = "EFS DNS name (when enable_efs)"
+  value       = try(module.efs[0].dns_name, null)
+}
+
+output "app_iam_role_arn" {
+  description = "Application IAM role ARN (when enable_app_iam_role)"
+  value       = try(module.app_iam_role[0].iam_role_arn, null)
+}
+
+output "ssm_parameter_arn" {
+  description = "SSM parameter ARN (when enable_ssm_parameter)"
+  value       = try(module.ssm_parameter[0].ssm_parameter_arn, null)
+}
+
+output "cloudwatch_log_group_name" {
+  description = "CloudWatch log group name (when enable_log_group)"
+  value       = try(module.app_log_group[0].cloudwatch_log_group_name, null)
+}

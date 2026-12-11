@@ -213,3 +213,142 @@ variable "backup_vault_name" {
   type        = string
   default     = "my-app-backup-vault"
 }
+
+variable "enable_sns" {
+  description = "Create an SNS topic for application alerts"
+  type        = bool
+  default     = false
+}
+
+variable "enable_sqs" {
+  description = "Create an SQS queue with a dead-letter queue"
+  type        = bool
+  default     = false
+}
+
+variable "sqs_queue_name" {
+  description = "SQS queue name (defaults to <cluster_name>-queue)"
+  type        = string
+  default     = ""
+}
+
+variable "enable_dynamodb" {
+  description = "Create a DynamoDB table"
+  type        = bool
+  default     = false
+}
+
+variable "dynamodb_table_name" {
+  description = "DynamoDB table name (defaults to <cluster_name>-table)"
+  type        = string
+  default     = ""
+}
+
+variable "dynamodb_hash_key" {
+  description = "DynamoDB partition key attribute name"
+  type        = string
+  default     = "id"
+}
+
+variable "enable_elasticache" {
+  description = "Create an ElastiCache Redis replication group"
+  type        = bool
+  default     = false
+}
+
+variable "elasticache_node_type" {
+  description = "ElastiCache node type"
+  type        = string
+  default     = "cache.t3.micro"
+}
+
+variable "elasticache_engine_version" {
+  description = "ElastiCache Redis engine version"
+  type        = string
+  default     = "7.1"
+}
+
+variable "elasticache_auth_token" {
+  description = "Auth token for ElastiCache (required when transit encryption is on)"
+  type        = string
+  sensitive   = true
+  default     = null
+}
+
+variable "enable_lambda" {
+  description = "Create a Lambda function (package must be provided via lambda_s3_package)"
+  type        = bool
+  default     = false
+}
+
+variable "lambda_function_name" {
+  description = "Lambda function name (defaults to <cluster_name>-fn)"
+  type        = string
+  default     = ""
+}
+
+variable "lambda_runtime" {
+  description = "Lambda runtime"
+  type        = string
+  default     = "python3.12"
+}
+
+variable "lambda_handler" {
+  description = "Lambda handler"
+  type        = string
+  default     = "app.handler"
+}
+
+variable "lambda_s3_package" {
+  description = "Existing Lambda deployment package in S3: { bucket, key, version? }"
+  type        = map(string)
+  default     = {}
+}
+
+variable "lambda_environment_variables" {
+  description = "Environment variables for the Lambda function"
+  type        = map(string)
+  default     = {}
+}
+
+variable "enable_efs" {
+  description = "Create an EFS file system with mount targets"
+  type        = bool
+  default     = false
+}
+
+variable "enable_app_iam_role" {
+  description = "Create an IAM role assumable by EC2 for the application"
+  type        = bool
+  default     = false
+}
+
+variable "app_role_policy_arns" {
+  description = "Managed policy ARNs to attach to the app IAM role"
+  type        = list(string)
+  default     = []
+}
+
+variable "enable_ssm_parameter" {
+  description = "Create an SSM Parameter Store entry for app config"
+  type        = bool
+  default     = false
+}
+
+variable "ssm_parameter_values" {
+  description = "Key/value map stored as JSON in the SSM parameter"
+  type        = map(string)
+  default     = {}
+}
+
+variable "enable_log_group" {
+  description = "Create a CloudWatch log group for application logs"
+  type        = bool
+  default     = false
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention in days"
+  type        = number
+  default     = 30
+}
