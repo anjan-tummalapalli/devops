@@ -32,14 +32,23 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── scripts/                       # Automation scripts (bash + python)
 │   ├── kind-cluster.sh            # kind cluster lifecycle helper
 │   ├── health-check.sh            # probe /healthz /readyz with retries
+│   ├── ssl-cert-check.sh          # TLS certificate expiry checks
+│   ├── disk-cleanup.sh            # reclaim disk on EC2/CI runners
 │   ├── k8s-validate.sh            # dry-run validate k8s/ manifests
+│   ├── pod-debug.sh               # collect pod/deploy diagnostics -> tarball
+│   ├── deploy-rollback.sh         # kubectl rollout status/undo/restart/history
 │   ├── aws-oidc-setup.sh          # bootstrap GitHub OIDC provider + IAM role + ECR
 │   ├── ec2-deploy.sh              # manual S3+SSM deploy to EC2
+│   ├── aws-cost-report.sh         # AWS Cost Explorer spend report (aws cli)
 │   ├── backup-postgres.sh         # pg_dump -> S3 with retention
 │   ├── validate_manifests.py      # YAML/K8s manifest linter (pyyaml)
 │   ├── notify_failure.py          # SMTP failure alert (argparse, smtplib)
 │   ├── splunk_hec_shipper.py      # ship NDJSON logs to Splunk HEC (urllib)
-│   └── requirements.txt           # Python deps (pyyaml)
+│   ├── aws_inventory.py           # multi-service AWS inventory (boto3)
+│   ├── cloudwatch_alarms.py       # CW alarm triage + SNS notify (boto3)
+│   ├── cw_logs_insights.py        # CloudWatch Logs Insights queries (boto3)
+│   ├── ec2_ssm_run.py             # run commands on EC2 via SSM (boto3)
+│   └── requirements.txt           # Python deps (pyyaml, boto3)
 ├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
@@ -147,9 +156,14 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | Script | Purpose |
 |--------|---------|
 | `health-check.sh` | Probe `/healthz` & `/readyz` with retries, colored output; `-h/-p/-s/-t/-r/-v/-k` flags or custom paths |
+| `ssl-cert-check.sh` | TLS certificate expiry check for any host:port (`openssl s_client` + `-checkend`), warns inside `-w N` days |
+| `disk-cleanup.sh` | Reclaim disk on EC2/CI runners: docker prune, journald vacuum, apt/yum caches, npm/pip caches; `--dry-run`/`--all` |
 | `k8s-validate.sh` | Dry-run validate all `k8s/` manifests (`--server` needs a cluster, `--kubeconform` for static schema checks) |
+| `pod-debug.sh` | Bundle `kubectl describe`/logs/events/cluster-info for a pod or deployment into a `.tar.gz` (`--previous` for crashed containers) |
+| `deploy-rollback.sh` | `kubectl rollout` helper: `status`/`undo [--to-revision N]`/`restart`/`history` |
 | `aws-oidc-setup.sh` | Bootstrap the GitHub→AWS OIDC provider + scoped IAM role (+ optional ECR repo); `--apply` to execute, dry-run by default |
 | `ec2-deploy.sh` | Manual S3 upload + SSM remote deploy to EC2 (mirrors the CI flow); `--dry-run` supported |
+| `aws-cost-report.sh` | Cost Explorer spend via AWS CLI (`--days`, `--granularity`, `--service`, `--format table`) |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
 
 ### Python (requires `pip install -r scripts/requirements.txt`)
@@ -159,6 +173,10 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | `validate_manifests.py` | Lint every YAML file; checks K8s manifests have `apiVersion`/`kind`/`metadata.name` | `pathlib`, `pyyaml`, `argparse`, `logging` |
 | `notify_failure.py` | Send a CI/CD failure email via SMTP (local/cron use); reads `.env` for credentials | `smtplib`, `email.message`, `argparse`, `os` |
 | `splunk_hec_shipper.py` | Ship NDJSON logs to Splunk HEC with batching + exponential backoff retries | `urllib.request`, `json`, `pathlib`, `argparse` |
+| `aws_inventory.py` | Inventory EC2/ECS/EKS/Lambda/RDS/S3 resources; table or JSON output | `boto3`, `botocore`, `argparse`, `json` |
+| `cloudwatch_alarms.py` | List CW alarms by state; optionally publish firing alarms to SNS | `boto3` (paginators), `argparse`, `json` |
+| `cw_logs_insights.py` | Run CloudWatch Logs Insights queries, poll to completion, render table/JSON | `boto3`, `time`, `argparse` |
+| `ec2_ssm_run.py` | Execute shell commands/scripts on EC2 via SSM with polling (Python port of the deploy flow) | `boto3` SSM, `pathlib`, `argparse`, `time` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks

@@ -91,3 +91,21 @@ validate-yaml: py-deps ## Lint all YAML files with scripts/validate_manifests.py
 
 py-deps: ## Install Python deps for scripts/
 	python3 -m pip install -r scripts/requirements.txt
+
+cert-check: ## TLS cert expiry check (usage: make cert-check HOSTS="example.com www.example.com")
+	scripts/ssl-cert-check.sh $(HOSTS)
+
+cleanup: ## Reclaim disk space (docker, journals, package caches)
+	scripts/disk-cleanup.sh $(ARGS)
+
+pod-debug: ## Collect pod diagnostics (usage: make pod-debug TARGET=my-app NS=default)
+	scripts/pod-debug.sh $(TARGET) -n $(NS)
+
+rollback: ## kubectl rollout helper (usage: make rollback ACTION=undo TARGET=my-app NS=default)
+	scripts/deploy-rollback.sh $(ACTION) $(TARGET) -n $(NS)
+
+aws-inventory: py-deps ## AWS resource inventory across EC2/ECS/EKS/Lambda/RDS/S3
+	python3 scripts/aws_inventory.py $(ARGS)
+
+alarms: py-deps ## CloudWatch alarm triage (usage: make alarms ARGS="--state ALARM")
+	python3 scripts/cloudwatch_alarms.py $(ARGS)
