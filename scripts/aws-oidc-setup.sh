@@ -38,8 +38,10 @@ done
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 OIDC_HOST="token.actions.githubusercontent.com"
 OIDC_ARN="arn:aws:iam::${ACCOUNT_ID}:oidc-provider/${OIDC_HOST}"
-THUMBPRINT="$(openssl s_client -servername "$OIDC_HOST" -showcerts </dev/null 2>/dev/null \
-  | openssl x509 -fingerprint -noout -sha1 | cut -d= -f2 | tr -d ':')"
+THUMBPRINT="$(openssl s_client -servername "$OIDC_HOST" \
+  -showcerts </dev/null 2>/dev/null \
+  | openssl x509 -fingerprint -noout -sha1 \
+  | cut -d= -f2 | tr -d ':')"
 
 echo "Account : $ACCOUNT_ID"
 echo "Region  : $REGION"
@@ -48,7 +50,8 @@ echo "Role    : $ROLE_NAME"
 echo "Mode    : $([ "$APPLY" = true ] && echo APPLY || echo DRY-RUN)"
 
 # ---------- 1. OIDC provider ----------
-if aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null 2>&1; then
+if aws iam get-open-id-connect-provider \
+    --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null 2>&1; then
   echo "OIDC provider already exists: $OIDC_ARN"
 else
   echo "Creating OIDC provider..."
@@ -56,7 +59,8 @@ else
     --url "https://${OIDC_HOST}" \
     --client-id-list sts.amazonaws.com \
     --thumbprint-list "$THUMBPRINT" || \
-    echo "  (dry-run) aws iam create-open-id-connect-provider --url https://${OIDC_HOST} ..."
+    echo "  (dry-run) aws iam create-open-id-connect-provider" \
+      "--url https://${OIDC_HOST} ..."
 fi
 
 # ---------- 2. Trust policy + role ----------
@@ -85,7 +89,9 @@ ROLE_POLICY=$(cat <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [
-    { "Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*" },
+    { "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*" },
     { "Effect": "Allow",
       "Action": ["ecr:BatchCheckLayerAvailability","ecr:GetDownloadUrlForLayer",
                  "ecr:BatchGetImage","ecr:PutImage","ecr:InitiateLayerUpload",
@@ -119,7 +125,8 @@ $APPLY && aws iam put-role-policy --role-name "$ROLE_NAME" \
 
 # ---------- 3. ECR repo (optional) ----------
 if [ -n "$ECR_REPO" ]; then
-  if aws ecr describe-repositories --repository-names "$ECR_REPO" --region "$REGION" >/dev/null 2>&1; then
+  if aws ecr describe-repositories \
+      --repository-names "$ECR_REPO" --region "$REGION" >/dev/null 2>&1; then
     echo "ECR repo exists: $ECR_REPO"
   else
     echo "Creating ECR repo $ECR_REPO ..."

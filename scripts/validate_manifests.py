@@ -10,6 +10,7 @@ Checks:
 Usage:
     python3 scripts/validate_manifests.py [paths...]   # default: whole repo
 """
+
 from __future__ import annotations
 
 import argparse
@@ -33,7 +34,8 @@ def iter_yaml_files(roots: list[Path]) -> list[Path]:
             files.append(root)
         elif root.is_dir():
             files.extend(
-                p for p in root.rglob("*")
+                p
+                for p in root.rglob("*")
                 if p.suffix in {".yaml", ".yml"}
                 and not any(part in SKIP_DIRS for part in p.parts)
             )
@@ -43,10 +45,24 @@ def iter_yaml_files(roots: list[Path]) -> list[Path]:
 def check_document(path: Path, doc: dict, idx: int) -> list[str]:
     errors: list[str] = []
     kind = doc.get("kind", "")
-    if kind in {"Deployment", "Service", "Ingress", "ConfigMap", "Secret",
-                "ServiceAccount", "Role", "RoleBinding", "NetworkPolicy",
-                "HorizontalPodAutoscaler", "PodDisruptionBudget", "Job",
-                "CronJob", "StatefulSet", "DaemonSet", "PersistentVolumeClaim"}:
+    if kind in {
+        "Deployment",
+        "Service",
+        "Ingress",
+        "ConfigMap",
+        "Secret",
+        "ServiceAccount",
+        "Role",
+        "RoleBinding",
+        "NetworkPolicy",
+        "HorizontalPodAutoscaler",
+        "PodDisruptionBudget",
+        "Job",
+        "CronJob",
+        "StatefulSet",
+        "DaemonSet",
+        "PersistentVolumeClaim",
+    }:
         for field in ("apiVersion", "kind", "metadata"):
             if field not in doc:
                 errors.append(f"doc {idx}: missing '{field}'")
@@ -61,7 +77,9 @@ def check_document(path: Path, doc: dict, idx: int) -> list[str]:
 def validate_file(path: Path) -> list[str]:
     errors: list[str] = []
     try:
-        docs = [d for d in yaml.safe_load_all(path.read_text()) if d is not None]
+        docs = [
+            d for d in yaml.safe_load_all(path.read_text()) if d is not None
+        ]
     except yaml.YAMLError as exc:
         return [f"{path}: YAML parse error: {exc}"]
 
@@ -78,8 +96,12 @@ def validate_file(path: Path) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="*", default=["."],
-                        help="files or directories to scan (default: repo root)")
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        default=["."],
+        help="files or directories to scan (default: repo root)",
+    )
     args = parser.parse_args()
 
     roots = [Path(p) for p in args.paths]

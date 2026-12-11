@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# pod-debug.sh — collect diagnostics for a Kubernetes pod/deployment into a tarball.
+# pod-debug.sh — collect diagnostics for a pod/deployment into a tarball.
 #
 # Usage:
 #   ./scripts/pod-debug.sh my-deployment -n my-app
-#   ./scripts/pod-debug.sh my-pod -n my-app --previous   # also grab previous container logs
+#   ./scripts/pod-debug.sh my-pod -n my-app --previous  # prev container logs
 set -euo pipefail
 
 TARGET=""
@@ -22,7 +22,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$TARGET" ] || { echo "Usage: $0 <pod-or-deployment> -n <namespace> [--previous]" >&2; exit 1; }
+[ -n "$TARGET" ] || {
+  echo "Usage: $0 <pod-or-deployment> -n <ns> [--previous]" >&2
+  exit 1
+}
 command -v kubectl >/dev/null || { echo "kubectl not found" >&2; exit 1; }
 
 mkdir -p "$OUT_DIR"
@@ -39,7 +42,8 @@ fi
   echo "=== kubectl get all -n $NS ==="
   kubectl get all -n "$NS"
   echo "=== kubectl describe $TARGET ==="
-  kubectl describe "$TARGET" -n "$NS" 2>/dev/null || kubectl describe pod "$TARGET" -n "$NS"
+  kubectl describe "$TARGET" -n "$NS" 2>/dev/null || \
+    kubectl describe pod "$TARGET" -n "$NS"
   echo "=== events ==="
   kubectl get events -n "$NS" --sort-by=.lastTimestamp | tail -30
   for pod in $PODS; do

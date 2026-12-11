@@ -4,7 +4,8 @@
 #
 # Usage:
 #   ./scripts/ec2-deploy.sh --instance i-0123456789abcdef0 \
-#       --artifact ./app.tar.gz --service my-app [--region us-east-1] [--dry-run]
+#       --artifact ./app.tar.gz --service my-app
+#       [--region us-east-1] [--dry-run]
 set -euo pipefail
 
 INSTANCE=""
@@ -31,7 +32,10 @@ done
 
 [ -n "$INSTANCE" ] || { echo "ERROR: --instance is required" >&2; exit 1; }
 [ -n "$ARTIFACT" ] || { echo "ERROR: --artifact is required" >&2; exit 1; }
-[ -f "$ARTIFACT" ] || { echo "ERROR: artifact not found: $ARTIFACT" >&2; exit 1; }
+[ -f "$ARTIFACT" ] || {
+  echo "ERROR: artifact not found: $ARTIFACT" >&2
+  exit 1
+}
 
 SHA="$(date +%s)-$(git rev-parse --short HEAD 2>/dev/null || echo local)"
 S3_KEY="${SHA}/$(basename "$ARTIFACT")"
@@ -52,7 +56,8 @@ REMOTE=$(cat <<EOF
 set -euo pipefail
 aws s3 cp "$S3_URI" /tmp/deploy-artifact
 mkdir -p "$APP_DIR"
-tar -xzf /tmp/deploy-artifact -C "$APP_DIR" || cp /tmp/deploy-artifact "$APP_DIR/"
+tar -xzf /tmp/deploy-artifact -C "$APP_DIR" || \
+  cp /tmp/deploy-artifact "$APP_DIR/"
 rm -f /tmp/deploy-artifact
 chown -R appuser:appuser "$APP_DIR" 2>/dev/null || true
 systemctl restart "$SERVICE" || true
@@ -80,7 +85,7 @@ for i in $(seq 1 60); do
     Failed|TimedOut|Cancelled)
       aws ssm get-command-invocation --command-id "$CMD_ID" \
         --instance-id "$INSTANCE" --region "$REGION" \
-        --query '{Status:Status,Out:StandardOutputContent,Err:StandardErrorContent}' \
+        --query '{S:Status,O:StandardOutputContent,E:StandardErrorContent}' \
         --output json
       exit 1 ;;
   esac

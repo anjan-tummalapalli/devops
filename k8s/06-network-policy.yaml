@@ -28,7 +28,8 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Allow traffic to app port 8080 from ingress/monitoring namespaces or same-namespace pods
+    # Allow traffic to app port 8080 from ingress/monitoring
+    # namespaces or same-namespace pods
     - ports:
         - protocol: TCP
           port: 8080

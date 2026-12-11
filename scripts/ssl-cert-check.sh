@@ -22,15 +22,26 @@ while getopts "p:w:h" opt; do
 done
 shift $((OPTIND - 1))
 HOSTS=("$@")
-[ "${#HOSTS[@]}" -eq 0 ] && { echo "Usage: $0 [-p port] [-w warn_days] host..." >&2; exit 1; }
+[ "${#HOSTS[@]}" -eq 0 ] && {
+  echo "Usage: $0 [-p port] [-w warn_days] host..." >&2
+  exit 1
+}
 
-if [ -t 1 ]; then C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YLW=$'\033[33m'; C_RST=$'\033[0m'; else C_RED=""; C_GRN=""; C_YLW=""; C_RST=""; fi
+if [ -t 1 ]; then
+  C_RED=$'\033[31m'; C_GRN=$'\033[32m'
+  C_YLW=$'\033[33m'; C_RST=$'\033[0m'
+else
+  C_RED=""; C_GRN=""; C_YLW=""; C_RST=""
+fi
 
 OVERALL=0
 for host in "${HOSTS[@]}"; do
-  cert="$(echo | openssl s_client -servername "$host" -connect "${host}:${PORT}" 2>/dev/null | openssl x509 2>/dev/null)" || true
+  cert="$(echo | openssl s_client -servername "$host" \
+    -connect "${host}:${PORT}" 2>/dev/null \
+    | openssl x509 2>/dev/null)" || true
   if [ -z "$cert" ]; then
-    printf '%sFAIL%s %s:%s — no TLS cert / connection failed\n' "$C_RED" "$C_RST" "$host" "$PORT"
+    printf '%sFAIL%s %s:%s — no TLS cert / conn failed\n' \
+      "$C_RED" "$C_RST" "$host" "$PORT"
     OVERALL=1
     continue
   fi
@@ -40,11 +51,14 @@ for host in "${HOSTS[@]}"; do
   issuer="$(echo "$cert" | openssl x509 -noout -issuer | sed 's/issuer=//')"
 
   # -checkend: exit 0 if cert remains valid for at least N seconds
-  if echo "$cert" | openssl x509 -checkend "$((WARN_DAYS * 86400))" -noout 2>/dev/null; then
+  if echo "$cert" | openssl x509 \
+      -checkend "$((WARN_DAYS * 86400))" -noout 2>/dev/null; then
     printf '%sOK  %s%s %s:%s\n       expires: %s\n       issuer : %s\n' \
       "$C_GRN" "$C_RST" "$host" "$PORT" "$enddate" "$issuer"
   else
-    days_left=$(( ($(date -jf "%b %d %T %Y %Z" "$enddate" +%s 2>/dev/null || date -d "$enddate" +%s 2>/dev/null || echo 0) - $(date +%s)) / 86400 ))
+    end_epoch=$(date -jf "%b %d %T %Y %Z" "$enddate" +%s \
+      2>/dev/null || date -d "$enddate" +%s 2>/dev/null || echo 0)
+    days_left=$(( (end_epoch - $(date +%s)) / 86400 ))
     printf '%sWARN%s %s:%s — expires in ~%sd (< %dd)\n       expires: %s\n' \
       "$C_YLW" "$C_RST" "$host" "$PORT" "$days_left" "$WARN_DAYS" "$enddate"
     OVERALL=1

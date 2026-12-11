@@ -24,7 +24,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$ACTION" ] && [ -n "$TARGET" ] || { echo "Usage: $0 <status|undo|restart|history> <deployment> -n <ns> [--to-revision N]" >&2; exit 1; }
+[ -n "$ACTION" ] && [ -n "$TARGET" ] || {
+  echo "Usage: $0 <status|undo|restart|history> <deploy>" \
+    "-n <ns> [--to-revision N]" >&2
+  exit 1
+}
 command -v kubectl >/dev/null || { echo "kubectl not found" >&2; exit 1; }
 
 case "$ACTION" in
@@ -33,7 +37,8 @@ case "$ACTION" in
     ;;
   undo)
     if [ -n "$REVISION" ]; then
-      kubectl rollout undo "deployment/$TARGET" -n "$NS" --to-revision="$REVISION"
+      kubectl rollout undo "deployment/$TARGET" -n "$NS" \
+        --to-revision="$REVISION"
     else
       kubectl rollout undo "deployment/$TARGET" -n "$NS"
     fi

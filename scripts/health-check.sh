@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# health-check.sh — probe app health endpoints with retries and colored output.
+# health-check.sh — probe app health endpoints with retries.
 #
 # Usage:
 #   ./scripts/health-check.sh                     # defaults: localhost:8080
@@ -76,5 +76,9 @@ for path in "${PATHS[@]}"; do
   fi
 done
 
-[ "$overall" -eq 0 ] && log "All checks passed" || log "One or more checks failed"
+if [ "$overall" -eq 0 ]; then
+  log "All checks passed"
+else
+  log "One or more checks failed"
+fi
 exit "$overall"

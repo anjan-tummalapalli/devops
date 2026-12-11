@@ -31,7 +31,8 @@ metadata:
   labels:
     app.kubernetes.io/name: my-app
 type: Opaque
-# NOTE: Replace placeholder values or manage via External Secrets Operator / AWS Secrets Manager CSI Driver.
+# NOTE: Replace placeholders, or manage via External Secrets Operator /
+# AWS Secrets Manager CSI Driver.
 stringData:
   DATABASE_URL: "postgresql://user:change-me@db.internal:5432/myapp?sslmode=require"
   API_KEY: "replace-with-real-secret"

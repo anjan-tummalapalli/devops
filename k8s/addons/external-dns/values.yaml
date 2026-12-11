@@ -20,7 +20,8 @@ sources:
 # AWS credentials via IRSA (recommended) — annotate the SA instead of keys:
 # serviceAccount:
 #   annotations:
-#     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/external-dns-role
+#     eks.amazonaws.com/role-arn:
+#       arn:aws:iam::123456789012:role/external-dns-role
 
 # TXT registry keeps ownership of records for safe cleanup
 registry: txt

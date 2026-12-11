@@ -11,6 +11,7 @@ Usage:
     python3 scripts/ec2_ssm_run.py --instance i-xxx --script-file deploy.sh \
         --region us-east-1 --timeout 600
 """
+
 from __future__ import annotations
 
 import argparse
@@ -28,13 +29,15 @@ log = logging.getLogger("ec2-ssm")
 POLL_INTERVAL = 5
 
 
-def wait_for_command(ssm, command_id: str, instance_id: str,
-                     timeout: int) -> dict:
+def wait_for_command(
+    ssm, command_id: str, instance_id: str, timeout: int
+) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             inv = ssm.get_command_invocation(
-                CommandId=command_id, InstanceId=instance_id)
+                CommandId=command_id, InstanceId=instance_id
+            )
             status = inv["Status"]
             if status in ("Success", "Failed", "TimedOut", "Cancelled"):
                 return inv
@@ -46,15 +49,30 @@ def wait_for_command(ssm, command_id: str, instance_id: str,
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--instance", required=True,
-                   help="EC2 instance ID (comma-separated for several)")
-    p.add_argument("--commands", nargs="*", default=[],
-                   help="shell commands to run sequentially")
-    p.add_argument("--script-file", type=Path, default=None,
-                   help="file whose contents run as a single script")
+    p.add_argument(
+        "--instance",
+        required=True,
+        help="EC2 instance ID (comma-separated for several)",
+    )
+    p.add_argument(
+        "--commands",
+        nargs="*",
+        default=[],
+        help="shell commands to run sequentially",
+    )
+    p.add_argument(
+        "--script-file",
+        type=Path,
+        default=None,
+        help="file whose contents run as a single script",
+    )
     p.add_argument("--region", default=None)
-    p.add_argument("--timeout", type=int, default=600,
-                   help="max seconds to wait per instance (default 600)")
+    p.add_argument(
+        "--timeout",
+        type=int,
+        default=600,
+        help="max seconds to wait per instance (default 600)",
+    )
     args = p.parse_args()
 
     if args.script_file:

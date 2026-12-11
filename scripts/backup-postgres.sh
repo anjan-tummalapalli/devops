@@ -44,7 +44,10 @@ pg_dump -h "$HOST" -p "$PORT" -U "$USER" -Fc -f "$OUT" "$DB"
 ls -lh "$OUT"
 
 if [ -n "$S3_BUCKET" ]; then
-  command -v aws >/dev/null || { echo "aws cli required for S3 upload" >&2; exit 1; }
+  command -v aws >/dev/null || {
+    echo "aws cli required for S3 upload" >&2
+    exit 1
+  }
   aws s3 cp "$OUT" "s3://${S3_BUCKET}/${S3_PREFIX}/$(basename "$OUT")"
 
   # Retention: delete objects older than KEEP newest

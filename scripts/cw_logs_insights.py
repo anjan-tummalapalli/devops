@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cw_logs_insights.py — run CloudWatch Logs Insights queries and print results.
+"""cw_logs_insights.py — run CloudWatch Logs Insights queries.
 
 SRE log-analysis helper: starts a Logs Insights query, polls until complete,
 and renders results as a table or JSON.
@@ -7,13 +7,15 @@ and renders results as a table or JSON.
 Usage:
     python3 scripts/cw_logs_insights.py \
         --log-group /aws/lambda/my-function \
-        --query 'fields @timestamp, @message | filter @message like /ERROR/ | sort @timestamp desc | limit 20' \
+        --query 'fields @timestamp, @message | filter @message like /ERROR/ \
+            | sort @timestamp desc | limit 20' \
         --hours 24
 
     # multiple groups + JSON output
     python3 scripts/cw_logs_insights.py --log-group /app/logs /var/log/nginx \
         --query 'stats count(*) by bin(5m)' --hours 6 --format json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,8 +34,9 @@ POLL_INTERVAL = 2
 MAX_WAIT = 120  # seconds
 
 
-def run_query(logs, log_groups: list[str], query: str,
-              hours: int) -> list[dict]:
+def run_query(
+    logs, log_groups: list[str], query: str, hours: int
+) -> list[dict]:
     end = int(time.time())
     start = end - hours * 3600
     resp = logs.start_query(
@@ -70,8 +73,10 @@ def print_table(rows: list[dict]) -> None:
         print("No results.")
         return
     fields = list(rows[0].keys())
-    widths = {f: max(len(f), *(len(str(r.get(f, ""))) for r in rows[:50]))
-              for f in fields}
+    widths = {
+        f: max(len(f), *(len(str(r.get(f, ""))) for r in rows[:50]))
+        for f in fields
+    }
     print("  ".join(f"{f:<{widths[f]}}" for f in fields))
     print("-" * (sum(widths.values()) + 2 * len(fields)))
     for row in rows[:50]:
@@ -82,11 +87,19 @@ def print_table(rows: list[dict]) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--log-group", nargs="+", required=True,
-                   help="one or more CloudWatch log group names")
+    p.add_argument(
+        "--log-group",
+        nargs="+",
+        required=True,
+        help="one or more CloudWatch log group names",
+    )
     p.add_argument("--query", required=True, help="Logs Insights query string")
-    p.add_argument("--hours", type=int, default=24,
-                   help="lookback window in hours (default 24)")
+    p.add_argument(
+        "--hours",
+        type=int,
+        default=24,
+        help="lookback window in hours (default 24)",
+    )
     p.add_argument("--region", default=None)
     p.add_argument("--format", choices=["table", "json"], default="table")
     args = p.parse_args()

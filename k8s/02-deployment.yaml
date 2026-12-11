@@ -15,13 +15,16 @@
 #   terminationGracePeriodSeconds   — SIGTERM→SIGKILL window
 #   topologySpreadConstraints       — spread pods across zones/nodes
 #   affinity / nodeSelector / tolerations — scheduling control
-#   containers[].resources          — requests/limits (cpu, memory, ephemeral-storage)
-#   containers[].env / envFrom      — ConfigMap/Secret injection, fieldRef, valueFrom
-#   containers[].probes             — startupProbe / readinessProbe / livenessProbe
-#                                     (exec | httpGet | tcpSocket | grpc)
+#   containers[].resources          — requests/limits
+#     (cpu, memory, ephemeral-storage)
+#   containers[].env / envFrom      — ConfigMap/Secret injection,
+#     fieldRef, valueFrom
+#   containers[].probes             — startupProbe / readinessProbe /
+#     livenessProbe (exec | httpGet | tcpSocket | grpc)
 #   containers[].lifecycle          — postStart / preStop hooks
 #   containers[].volumeMounts       — mount volumes into the container
-#   volumes                         — emptyDir | configMap | secret | pvc | hostPath
+#   volumes                         — emptyDir | configMap | secret |
+#     pvc | hostPath
 #   imagePullSecrets                — private registry credentials
 # ---------------------------------------------------------------------------
 apiVersion: apps/v1

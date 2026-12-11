@@ -10,6 +10,7 @@ Usage:
     python3 scripts/aws_inventory.py --format json        # machine-readable
     python3 scripts/aws_inventory.py --region us-west-2
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,49 +43,100 @@ def collect(session, service: str) -> dict:
     try:
         if service == "ec2":
             ec2 = session.client("ec2")
-            reservations = _safe(lambda: ec2.describe_instances(
-                Filters=[{"Name": "instance-state-name",
-                          "Values": ["pending", "running", "stopping", "stopped"]}]
-            ).get("Reservations", []), [])
+            reservations = _safe(
+                lambda: ec2.describe_instances(
+                    Filters=[
+                        {
+                            "Name": "instance-state-name",
+                            "Values": [
+                                "pending",
+                                "running",
+                                "stopping",
+                                "stopped",
+                            ],
+                        }
+                    ]
+                ).get("Reservations", []),
+                [],
+            )
             inst = [i for r in reservations for i in r.get("Instances", [])]
             states = Counter(i["State"]["Name"] for i in inst)
             out["count"] = len(inst)
             out["notes"] = [f"{k}={v}" for k, v in states.most_common()]
-            out["items"] = [{"id": i["InstanceId"], "type": i["InstanceType"],
-                             "state": i["State"]["Name"],
-                             "name": next((t["Value"] for t in i.get("Tags", [])
-                                           if t["Key"] == "Name"), "-")}
-                            for i in inst[:50]]
+            out["items"] = [
+                {
+                    "id": i["InstanceId"],
+                    "type": i["InstanceType"],
+                    "state": i["State"]["Name"],
+                    "name": next(
+                        (
+                            t["Value"]
+                            for t in i.get("Tags", [])
+                            if t["Key"] == "Name"
+                        ),
+                        "-",
+                    ),
+                }
+                for i in inst[:50]
+            ]
         elif service == "ecs":
             ecs = session.client("ecs")
-            clusters = _safe(lambda: ecs.list_clusters().get("clusterArns", []), [])
+            clusters = _safe(
+                lambda: ecs.list_clusters().get("clusterArns", []), []
+            )
             total = 0
             for arn in clusters:
-                svcs = _safe(lambda a=arn: ecs.list_services(cluster=a).get("serviceArns", []), [])
+                svcs = _safe(
+                    lambda a=arn: ecs.list_services(cluster=a).get(
+                        "serviceArns", []
+                    ),
+                    [],
+                )
                 total += len(svcs)
             out["count"] = total
             out["notes"] = [f"{len(clusters)} cluster(s)"]
         elif service == "eks":
             eks = session.client("eks")
-            clusters = _safe(lambda: eks.list_clusters().get("clusters", []), [])
+            clusters = _safe(
+                lambda: eks.list_clusters().get("clusters", []), []
+            )
             out["count"] = len(clusters)
             out["items"] = clusters
         elif service == "lambda":
             lam = session.client("lambda")
             fns = _safe(lambda: lam.list_functions().get("Functions", []), [])
             out["count"] = len(fns)
-            out["items"] = [{"name": f["FunctionName"], "runtime": f.get("Runtime", "-"),
-                             "memory": f.get("MemorySize", "-")} for f in fns[:50]]
+            out["items"] = [
+                {
+                    "name": f["FunctionName"],
+                    "runtime": f.get("Runtime", "-"),
+                    "memory": f.get("MemorySize", "-"),
+                }
+                for f in fns[:50]
+            ]
         elif service == "rds":
             rds = session.client("rds")
-            dbs = _safe(lambda: rds.describe_db_instances().get("DBInstances", []), [])
+            dbs = _safe(
+                lambda: rds.describe_db_instances().get("DBInstances", []), []
+            )
             out["count"] = len(dbs)
-            out["items"] = [{"id": d["DBInstanceIdentifier"], "engine": d["Engine"],
-                             "class": d["DBInstanceClass"], "status": d["DBInstanceStatus"]}
-                            for d in dbs]
+            out["items"] = [
+                {
+                    "id": d["DBInstanceIdentifier"],
+                    "engine": d["Engine"],
+                    "class": d["DBInstanceClass"],
+                    "status": d["DBInstanceStatus"],
+                }
+                for d in dbs
+            ]
         elif service == "s3":
             s3 = session.client("s3")
-            buckets = _safe(lambda: [b["Name"] for b in s3.list_buckets().get("Buckets", [])], [])
+            buckets = _safe(
+                lambda: [
+                    b["Name"] for b in s3.list_buckets().get("Buckets", [])
+                ],
+                [],
+            )
             out["count"] = len(buckets)
             out["items"] = [{"bucket": b} for b in buckets[:100]]
     except NoCredentialsError:
@@ -97,8 +149,9 @@ def print_table(results: dict) -> None:
     print(f"\n{'SERVICE':<10} {'COUNT':>6}  NOTES / ITEMS")
     print("-" * 70)
     for svc, data in results.items():
-        notes = ", ".join(data["notes"]) or \
-            "; ".join(str(i) for i in data["items"][:3])
+        notes = ", ".join(data["notes"]) or "; ".join(
+            str(i) for i in data["items"][:3]
+        )
         print(f"{svc.upper():<10} {data['count']:>6}  {notes[:60]}")
 
 

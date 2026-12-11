@@ -12,6 +12,7 @@ Usage:
         --commit deadbeef --status "build=success deploy=failure" \
         --run-url https://github.com/owner/repo/actions/runs/123
 """
+
 from __future__ import annotations
 
 import argparse
@@ -62,17 +63,24 @@ def send_mail(args: argparse.Namespace) -> None:
     to_addr = args.to or os.environ.get("ALERT_EMAIL_TO")
     port = int(os.environ.get("SMTP_PORT", "587"))
 
-    missing = [k for k, v in {
-        "SMTP_SERVER": server, "SMTP_USERNAME": username,
-        "SMTP_PASSWORD": password, "ALERT_EMAIL_TO/to": to_addr,
-    }.items() if not v]
+    missing = [
+        k
+        for k, v in {
+            "SMTP_SERVER": server,
+            "SMTP_USERNAME": username,
+            "SMTP_PASSWORD": password,
+            "ALERT_EMAIL_TO/to": to_addr,
+        }.items()
+        if not v
+    ]
     if missing:
         log.error("Missing required config: %s", ", ".join(missing))
         sys.exit(2)
 
     msg = EmailMessage()
-    msg["Subject"] = args.subject or \
-        f"CI/CD Pipeline Failed: {args.repo} ({args.branch})"
+    msg["Subject"] = (
+        args.subject or f"CI/CD Pipeline Failed: {args.repo} ({args.branch})"
+    )
     msg["From"] = f"GitHub Actions <{username}>"
     msg["To"] = to_addr
     msg.set_content(build_body(args))
@@ -96,8 +104,12 @@ def main() -> int:
     p.add_argument("--run-url", default="")
     p.add_argument("--to", default="", help="override ALERT_EMAIL_TO")
     p.add_argument("--subject", default="")
-    p.add_argument("--status", action="append", default=[],
-                   help="job=result pair, repeatable (e.g. --status build=success)")
+    p.add_argument(
+        "--status",
+        action="append",
+        default=[],
+        help="job=result pair, repeatable (e.g. --status build=success)",
+    )
     args = p.parse_args()
 
     send_mail(args)

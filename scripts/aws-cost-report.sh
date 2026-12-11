@@ -29,10 +29,8 @@ command -v aws >/dev/null || { echo "aws cli not found" >&2; exit 1; }
 command -v jq  >/dev/null || { echo "jq not found" >&2; exit 1; }
 
 END="$(date -u +%Y-%m-%d)"
-START="$(date -u -v-"${DAYS}"d +%Y-%m-%d 2>/dev/null || date -u -d "${DAYS} days ago" +%Y-%m-%d)"
-
-FILTER=""
-[ -n "$SERVICE" ] && FILTER="\"Filter\":{\"Dimensions\":{\"Key\":\"SERVICE\",\"Values\":[\"${SERVICE}\"]}},"
+START="$(date -u -v-"${DAYS}"d +%Y-%m-%d 2>/dev/null \
+  || date -u -d "${DAYS} days ago" +%Y-%m-%d)"
 
 RESP="$(aws ce get-cost-and-usage \
   --time-period "Start=${START},End=${END}" \
@@ -40,16 +38,25 @@ RESP="$(aws ce get-cost-and-usage \
   --metrics UnblendedCost \
   --group-by Type=DIMENSION,Key=SERVICE \
   --region "$REGION" 2>/dev/null)" || {
-    echo "Cost Explorer call failed — ensure the account has CE access and the CLI is configured." >&2
+    echo "Cost Explorer call failed — ensure the account has" \
+      "CE access and the CLI is configured." >&2
     exit 1
   }
 
 if [ "$FORMAT" = "table" ]; then
-  echo "$RESP" | jq -r '
+  echo "$RESP" | jq -r --arg svc "$SERVICE" '
     .ResultsByTime[] |
-    .Groups[] |
-    [.Keys[0], .Metrics.UnblendedCost.Amount, .Metrics.UnblendedCost.Unit] | @tsv' \
+    .Groups[] | select($svc == "" or .Keys[0] == $svc) |
+    [.Keys[0], .Metrics.UnblendedCost.Amount,
+     .Metrics.UnblendedCost.Unit] | @tsv' \
     | column -t -s $'\t'
 else
-  echo "$RESP" | jq '{period: .ResultsByTime[0].TimePeriod, results: [.ResultsByTime[].Groups[] | {service: .Keys[0], cost: .Metrics.UnblendedCost.Amount, unit: .Metrics.UnblendedCost.Unit}]} | .results |= sort_by(-(.cost|tonumber))'
+  echo "$RESP" | jq --arg svc "$SERVICE" '
+    {period: .ResultsByTime[0].TimePeriod,
+     results: [.ResultsByTime[].Groups[]
+       | select($svc == "" or .Keys[0] == $svc)
+       | {service: .Keys[0],
+          cost: .Metrics.UnblendedCost.Amount,
+          unit: .Metrics.UnblendedCost.Unit}]}
+    | .results |= sort_by(-(.cost | tonumber))'
 fi

@@ -2,7 +2,7 @@
 # k8s-validate.sh — dry-run validate all Kubernetes manifests before apply.
 #
 # Usage:
-#   ./scripts/k8s-validate.sh                # kubectl client dry-run (no cluster)
+#   ./scripts/k8s-validate.sh           # kubectl client dry-run (no cluster)
 #   ./scripts/k8s-validate.sh --server       # server dry-run (needs cluster)
 #   ./scripts/k8s-validate.sh --kubeconform  # static schema validation
 set -euo pipefail
@@ -21,14 +21,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-mapfile -t FILES < <(find "$K8S_DIR" -name '*.yaml' -not -path '*/addons/*' | sort)
+mapfile -t FILES < <(find "$K8S_DIR" -name '*.yaml' \
+  -not -path '*/addons/*' | sort)
 echo "Validating ${#FILES[@]} manifests in $K8S_DIR (mode=$MODE, ns=$NAMESPACE)"
 
 FAILED=0
 for f in "${FILES[@]}"; do
   case "$MODE" in
     server)
-      if kubectl apply --dry-run=server -n "$NAMESPACE" -f "$f" >/dev/null 2>&1; then
+      if kubectl apply --dry-run=server -n "$NAMESPACE" \
+          -f "$f" >/dev/null 2>&1; then
         echo "  OK   $f"
       else
         echo "  FAIL $f"; FAILED=1
@@ -39,7 +41,7 @@ for f in "${FILES[@]}"; do
       if command -v kubeconform >/dev/null; then
         kubeconform -summary -namespace "$NAMESPACE" "$f" || FAILED=1
       else
-        echo "kubeconform not installed: https://github.com/yannh/kubeconform" >&2
+        echo "kubeconform missing: github.com/yannh/kubeconform" >&2
         exit 2
       fi
       ;;
@@ -54,4 +56,9 @@ for f in "${FILES[@]}"; do
   esac
 done
 
-[ "$FAILED" -eq 0 ] && echo "All manifests valid" || { echo "Validation failures found"; exit 1; }
+if [ "$FAILED" -eq 0 ]; then
+  echo "All manifests valid"
+else
+  echo "Validation failures found"
+  exit 1
+fi

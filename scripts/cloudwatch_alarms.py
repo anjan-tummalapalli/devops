@@ -7,9 +7,11 @@ can publish a summary to an SNS topic for alerting integrations.
 Usage:
     python3 scripts/cloudwatch_alarms.py                    # all states
     python3 scripts/cloudwatch_alarms.py --state ALARM      # only firing
-    python3 scripts/cloudwatch_alarms.py --state ALARM --sns-topic arn:aws:sns:...
+    python3 scripts/cloudwatch_alarms.py --state ALARM \
+        --sns-topic arn:aws:sns:...
     python3 scripts/cloudwatch_alarms.py --region us-west-2
 """
+
 from __future__ import annotations
 
 import argparse
@@ -50,7 +52,9 @@ def print_table(alarms: list[dict]) -> None:
         print(f"{name:<45} {state:<18} {str(ts):<22} {actions[:40]}")
     counts = {}
     for a in alarms:
-        counts[a.get("StateValue", "?")] = counts.get(a.get("StateValue", "?"), 0) + 1
+        counts[a.get("StateValue", "?")] = (
+            counts.get(a.get("StateValue", "?"), 0) + 1
+        )
     print("-" * 110)
     print("Summary:", ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
 
@@ -61,11 +65,14 @@ def notify_sns(sns, topic_arn: str, alarms: list[dict]) -> None:
         log.info("No alarms in ALARM state — nothing to notify")
         return
     subject = f"CloudWatch: {len(firing)} alarm(s) firing"
-    body_lines = [f"- {a['AlarmName']} (since {a.get('StateUpdatedTimestamp', '?')})"
-                  for a in firing]
+    body_lines = [
+        f"- {a['AlarmName']} (since {a.get('StateUpdatedTimestamp', '?')})"
+        for a in firing
+    ]
     try:
-        sns.publish(TopicArn=topic_arn, Subject=subject,
-                    Message="\n".join(body_lines))
+        sns.publish(
+            TopicArn=topic_arn, Subject=subject, Message="\n".join(body_lines)
+        )
         log.info("Published %d firing alarm(s) to %s", len(firing), topic_arn)
     except (ClientError, BotoCoreError) as exc:
         log.error("SNS publish failed: %s", exc)
@@ -73,11 +80,18 @@ def notify_sns(sns, topic_arn: str, alarms: list[dict]) -> None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--state", choices=STATES, default=None,
-                   help="filter by alarm state (default: all)")
+    p.add_argument(
+        "--state",
+        choices=STATES,
+        default=None,
+        help="filter by alarm state (default: all)",
+    )
     p.add_argument("--region", default=None)
-    p.add_argument("--sns-topic", default=None,
-                   help="SNS topic ARN to publish firing alarms to")
+    p.add_argument(
+        "--sns-topic",
+        default=None,
+        help="SNS topic ARN to publish firing alarms to",
+    )
     p.add_argument("--format", choices=["table", "json"], default="table")
     args = p.parse_args()
 

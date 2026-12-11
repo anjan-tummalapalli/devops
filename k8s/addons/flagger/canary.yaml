@@ -34,7 +34,8 @@ spec:
     address: http://prometheus.monitoring:9090
   query: |
     histogram_quantile(0.99,
-      sum(rate(request_duration_seconds_bucket{job="my-app"}[1m])) by (le)) * 1000
+      sum(rate(request_duration_seconds_bucket{job="my-app"}[1m]))
+        by (le)) * 1000
 ---
 apiVersion: flagger.app/v1beta1
 kind: AnalysisTemplate

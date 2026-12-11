@@ -6,12 +6,14 @@ COMPOSE := docker compose
 K8S_DIR := k8s
 TF_DIR := terraform
 
-.PHONY: help up down logs ps build test clean fmt lint k8s-apply k8s-delete \
-        kind-create kind-delete tf-init tf-plan tf-apply skaffold-dev skaffold-run \
-        health k8s-validate validate-yaml py-deps
+.PHONY: help up down logs ps build test clean fmt lint k8s-apply \
+        k8s-delete kind-create kind-delete tf-init tf-plan tf-apply \
+        skaffold-dev skaffold-run health k8s-validate validate-yaml \
+        py-deps cert-check cleanup pod-debug rollback aws-inventory alarms
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+		| awk -F':.*?## ' '{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 ## ---------- Local stack (docker compose) ----------
 
@@ -32,7 +34,7 @@ build: ## Rebuild the app image
 
 test: ## Run the k6 smoke test against localhost:8080
 	@if command -v k6 >/dev/null; then k6 run tests/load/k6-smoke-test.js; \
-	else echo "k6 not installed: https://grafana.com/docs/k6/latest/set-up/install-k6/"; fi
+	else echo "k6 not installed: grafana.com/docs/k6"; fi
 
 clean: ## Remove containers, volumes, and images
 	$(COMPOSE) down -v --rmi local
@@ -75,37 +77,38 @@ fmt: ## Format files (terraform fmt + prettier-style yaml check)
 	@echo "Run 'terraform validate' inside $(TF_DIR) afterwards"
 
 lint: ## Run available linters
-	@if command -v tflint >/dev/null; then cd $(TF_DIR) && tflint --init && tflint; fi
+	@if command -v tflint >/dev/null; then \
+		cd $(TF_DIR) && tflint --init && tflint; fi
 	@if command -v hadolint >/dev/null; then hadolint Dockerfile; fi
 
 ## ---------- Scripts ----------
 
-health: ## Probe app health endpoints (usage: make health ARGS="-h host -p 8080")
+health: ## Probe /healthz & /readyz (ARGS="-h host -p 8080")
 	scripts/health-check.sh $(ARGS)
 
-k8s-validate: ## Dry-run validate k8s/ manifests (client-side)
+k8s-validate: ## Dry-run validate k8s/ manifests (ARGS="--server")
 	scripts/k8s-validate.sh $(ARGS)
 
-validate-yaml: py-deps ## Lint all YAML files with scripts/validate_manifests.py
+validate-yaml: py-deps ## Lint all YAML via validate_manifests.py
 	python3 scripts/validate_manifests.py $(ARGS)
 
 py-deps: ## Install Python deps for scripts/
 	python3 -m pip install -r scripts/requirements.txt
 
-cert-check: ## TLS cert expiry check (usage: make cert-check HOSTS="example.com www.example.com")
+cert-check: ## TLS cert expiry (HOSTS="example.com www.example.com")
 	scripts/ssl-cert-check.sh $(HOSTS)
 
-cleanup: ## Reclaim disk space (docker, journals, package caches)
+cleanup: ## Reclaim disk (docker, journals, package caches)
 	scripts/disk-cleanup.sh $(ARGS)
 
-pod-debug: ## Collect pod diagnostics (usage: make pod-debug TARGET=my-app NS=default)
+pod-debug: ## Pod diagnostics (TARGET=my-app NS=default)
 	scripts/pod-debug.sh $(TARGET) -n $(NS)
 
-rollback: ## kubectl rollout helper (usage: make rollback ACTION=undo TARGET=my-app NS=default)
+rollback: ## kubectl rollout helper (ACTION=undo TARGET=my-app)
 	scripts/deploy-rollback.sh $(ACTION) $(TARGET) -n $(NS)
 
-aws-inventory: py-deps ## AWS resource inventory across EC2/ECS/EKS/Lambda/RDS/S3
+aws-inventory: py-deps ## AWS inventory: EC2/ECS/EKS/Lambda/RDS/S3
 	python3 scripts/aws_inventory.py $(ARGS)
 
-alarms: py-deps ## CloudWatch alarm triage (usage: make alarms ARGS="--state ALARM")
+alarms: py-deps ## CW alarm triage (ARGS="--state ALARM")
 	python3 scripts/cloudwatch_alarms.py $(ARGS)
