@@ -9,7 +9,7 @@ build:
   artifacts:
     - image: my-app
       docker:
-        dockerfile: Dockerfile
+        dockerfile: docker/app.Dockerfile
   local:
     push: false
     useBuildkit: true

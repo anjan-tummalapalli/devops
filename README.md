@@ -23,36 +23,39 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── .env.example / .envrc          # Local env template + direnv auto-load
 ├── LICENSE / CODE_OF_CONDUCT.md
 ├── Makefile                       # Local dev tasks (up/down/k8s/tf/skaffold)
-├── Dockerfile
-├── .dockerignore
-├── docker-compose.yml               # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel, Splunk + UF
+├── docker/                        # Container assets
+│   ├── app.Dockerfile             # Hardened non-root container build
+│   ├── app.Dockerfile.dockerignore
+│   └── docker-compose.yml         # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel, Splunk + UF
 ├── sonar-project.properties         # SonarCloud / SonarQube configuration
 ├── skaffold.yaml                  # Build + deploy loop for k8s (skaffold dev/run)
 ├── kind/cluster.yaml              # Local kind cluster config
-├── scripts/                       # Automation scripts (bash + python)
-│   ├── kind-cluster.sh            # kind cluster lifecycle helper
-│   ├── health-check.sh            # probe /healthz /readyz with retries
-│   ├── ssl-cert-check.sh          # TLS certificate expiry checks
-│   ├── disk-cleanup.sh            # reclaim disk on EC2/CI runners
-│   ├── k8s-validate.sh            # dry-run validate k8s/ manifests
-│   ├── pod-debug.sh               # collect pod/deploy diagnostics -> tarball
-│   ├── deploy-rollback.sh         # kubectl rollout status/undo/restart/history
-│   ├── aws-oidc-setup.sh          # bootstrap GitHub OIDC provider + IAM role + ECR
-│   ├── ec2-deploy.sh              # manual S3+SSM deploy to EC2
-│   ├── aws-cost-report.sh         # AWS Cost Explorer spend report (aws cli)
-│   ├── aws-cost-optimization.sh   # cost-waste findings: EBS/EIP/snapshots/EC2 (aws cli)
-│   ├── backup-postgres.sh         # pg_dump -> S3 with retention
-│   ├── validate_manifests.py      # YAML/K8s manifest linter (pyyaml)
-│   ├── notify_failure.py          # SMTP failure alert (argparse, smtplib)
-│   ├── splunk_hec_shipper.py      # ship NDJSON logs to Splunk HEC (urllib)
-│   ├── aws_inventory.py           # multi-service AWS inventory (boto3)
-│   ├── cloudwatch_alarms.py       # CW alarm triage + SNS notify (boto3)
-│   ├── cw_logs_insights.py        # CloudWatch Logs Insights queries (boto3)
-│   ├── ec2_ssm_run.py             # run commands on EC2 via SSM (boto3)
-│   ├── aws_cost_optimizer.py      # cost-waste findings + CE rightsizing (boto3)
-│   ├── yaml_edit.py               # get/set/delete YAML values via dot-paths
-│   └── k8s_edit.py                # read/patch live K8s objects via kubectl JSON-patch
-│   └── requirements.txt           # Python deps (pyyaml, boto3)
+├── scripts/                       # Automation scripts
+│   ├── bash/                      # Shell scripts (getopts, set -euo pipefail)
+│   │   ├── kind-cluster.sh        # kind cluster lifecycle helper
+│   │   ├── health-check.sh        # probe /healthz /readyz with retries
+│   │   ├── ssl-cert-check.sh      # TLS certificate expiry checks
+│   │   ├── disk-cleanup.sh        # reclaim disk on EC2/CI runners
+│   │   ├── k8s-validate.sh        # dry-run validate k8s/ manifests
+│   │   ├── pod-debug.sh           # collect pod/deploy diagnostics -> tarball
+│   │   ├── deploy-rollback.sh     # kubectl rollout status/undo/restart/history
+│   │   ├── aws-oidc-setup.sh      # bootstrap GitHub OIDC + IAM role + ECR
+│   │   ├── ec2-deploy.sh          # manual S3+SSM deploy to EC2
+│   │   ├── aws-cost-report.sh     # AWS Cost Explorer spend report
+│   │   ├── aws-cost-optimization.sh # cost-waste findings (aws cli)
+│   │   └── backup-postgres.sh     # pg_dump -> S3 with retention
+│   └── python/                    # Python scripts (argparse, logging)
+│       ├── validate_manifests.py  # YAML/K8s manifest linter (pyyaml)
+│       ├── notify_failure.py      # SMTP failure alert (smtplib)
+│       ├── splunk_hec_shipper.py  # ship NDJSON logs to Splunk HEC
+│       ├── aws_inventory.py       # multi-service AWS inventory (boto3)
+│       ├── cloudwatch_alarms.py   # CW alarm triage + SNS notify (boto3)
+│       ├── cw_logs_insights.py    # CloudWatch Logs Insights (boto3)
+│       ├── ec2_ssm_run.py         # run commands on EC2 via SSM (boto3)
+│       ├── aws_cost_optimizer.py  # cost findings + CE rightsizing (boto3)
+│       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
+│       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
+│       └── requirements.txt       # Python deps (pyyaml, boto3, ruamel)
 ├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
@@ -85,7 +88,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 | **Python** | `pyproject.toml` (PEP 517/518), `requirements.txt` + `requirements-dev.txt` (pip), `setup.py` (setuptools), `Pipfile` (pipenv) | `ubuntu-latest` | Installs deps (`pip` cache), runs `pytest` with `unittest` fallback |
 | **Go** | `go.mod` (Go module manifest) | `ubuntu-latest` | `go test -v ./...`, `go build ./...` |
 | **Rust** | `Cargo.toml` (Cargo package manifest) | `ubuntu-latest` | `cargo test --verbose`, `cargo build --release` (with `rust-cache`) |
-| **Docker (ECR, EKS & GHCR)** | `Dockerfile` (container build instructions) | `ubuntu-latest` | Builds & pushes image to Amazon ECR and GHCR (`sha`, branch, `latest` tags), deploys to Amazon EKS |
+| **Docker (ECR, EKS & GHCR)** | `Dockerfile` / `docker/*.Dockerfile` (auto-detected path) | `ubuntu-latest` | Builds & pushes image to Amazon ECR and GHCR (`sha`, branch, `latest` tags), deploys to Amazon EKS |
 
 ## How It Works
 
@@ -94,7 +97,8 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
      - Sample (populated): `{"include":[{"app_type":"dotnet","os":"windows-latest"},{"app_type":"npm","pm":"npm","os":"ubuntu-latest"}]}`
      - Sample (empty): `{"include":[]}`
    - `has_projects`: `"true"` when at least one supported project is detected, otherwise `"false"`.
-   - `has_docker`: `"true"` when a `Dockerfile` is present, otherwise `"false"`.
+   - `has_docker`: `"true"` when a Dockerfile is present (root `Dockerfile`, `docker/Dockerfile`, or `docker/*.Dockerfile`), otherwise `"false"`.
+   - `dockerfile`: Path of the detected Dockerfile (empty when none).
    - `app_type`: Detected primary application type (`unknown` if none).
 2. **`build`**: Runs a matrix job across all detected stacks (`fail-fast: false`) on `ubuntu-latest` or `windows-latest`. Windows builds also upload `**/bin/Release/**` and `**/x64/Release/**` as workflow artifacts.
 3. **`unsupported`**: Fails with a clear message if `app_type == 'unknown'`.
@@ -112,8 +116,8 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | Tool | Files | Purpose & Configuration |
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts |
-| **Docker** | [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
-| **Docker Compose** | [`docker-compose.yml`](docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
+| **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
+| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
 | **Terraform (IaC)** | [`terraform/main.tf`](terraform/main.tf), [`terraform/variables.tf`](terraform/variables.tf), [`terraform/outputs.tf`](terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), and SSM-managed EC2 (`terraform-aws-modules/ec2-instance`) |
@@ -127,7 +131,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
 | **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
 | **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`.env.example`](.env.example), [`.envrc`](.envrc), [`skaffold.yaml`](skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
-| **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts-scripts) section |
+| **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts) section |
 | **IaC Extras** | [`atlantis.yaml`](atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
 | **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
 
@@ -137,7 +141,7 @@ Quick start for working on this repo locally:
 
 ```bash
 # Full local stack (app + postgres + prometheus/grafana/loki + otel + splunk)
-make up            # or: docker compose up -d
+make up            # or: docker compose -f docker/docker-compose.yml up -d
 make logs          # tail logs
 make test          # k6 smoke test (requires k6 installed)
 
@@ -151,11 +155,15 @@ make tf-plan       # terraform init + plan (OpenTofu works too)
 make fmt           # terraform fmt
 ```
 
-Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/kind-cluster.sh`.
+Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/bash/kind-cluster.sh`.
 
-## Automation Scripts (`scripts/`)
+## Automation Scripts
 
-### Bash
+Bash utilities live in [`scripts/bash/`](scripts/bash/), Python tools in
+[`scripts/python/`](scripts/python/) (deps: `pip install -r
+scripts/python/requirements.txt`).
+
+### Bash (`scripts/bash/`)
 
 | Script | Purpose |
 |--------|---------|
@@ -171,7 +179,7 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI: unattached EBS, unassociated EIPs, old snapshots, stopped EC2; `--json` output |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
 
-### Python (requires `pip install -r scripts/requirements.txt`)
+### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
 
 | Script | Purpose | Key modules |
 |--------|---------|-------------|
@@ -189,7 +197,8 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks
 make validate-yaml                        # lint all YAML
-./scripts/splunk_hec_shipper.py --file app.log --hec-url https://splunk:8088 --hec-token $TOKEN
+./scripts/python/splunk_hec_shipper.py --file app.log \
+    --hec-url https://splunk:8088 --hec-token $TOKEN
 ```
 
 ## Splunk Log Management (`monitoring/splunk/`)

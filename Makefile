@@ -2,7 +2,7 @@
 # Local development tasks — run `make help` for the full list
 # ---------------------------------------------------------------------------
 SHELL := /bin/bash
-COMPOSE := docker compose
+COMPOSE := docker compose -f docker/docker-compose.yml
 K8S_DIR := k8s
 TF_DIR := terraform
 
@@ -49,10 +49,10 @@ k8s-delete: ## Delete all k8s/ manifests from the current context
 	kubectl delete -f $(K8S_DIR)/ --ignore-not-found
 
 kind-create: ## Create a kind cluster named devops and load images
-	scripts/kind-cluster.sh create
+	scripts/bash/kind-cluster.sh create
 
 kind-delete: ## Delete the kind cluster
-	scripts/kind-cluster.sh delete
+	scripts/bash/kind-cluster.sh delete
 
 skaffold-dev: ## Live-reload dev loop against the kind cluster
 	skaffold dev -f skaffold.yaml
@@ -80,45 +80,45 @@ fmt: ## Format files (terraform fmt + prettier-style yaml check)
 lint: ## Run available linters
 	@if command -v tflint >/dev/null; then \
 		cd $(TF_DIR) && tflint --init && tflint; fi
-	@if command -v hadolint >/dev/null; then hadolint Dockerfile; fi
+	@if command -v hadolint >/dev/null; then hadolint docker/app.Dockerfile; fi
 
 ## ---------- Scripts ----------
 
 health: ## Probe /healthz & /readyz (ARGS="-h host -p 8080")
-	scripts/health-check.sh $(ARGS)
+	scripts/bash/health-check.sh $(ARGS)
 
 k8s-validate: ## Dry-run validate k8s/ manifests (ARGS="--server")
-	scripts/k8s-validate.sh $(ARGS)
+	scripts/bash/k8s-validate.sh $(ARGS)
 
 validate-yaml: py-deps ## Lint all YAML via validate_manifests.py
-	python3 scripts/validate_manifests.py $(ARGS)
+	python3 scripts/python/validate_manifests.py $(ARGS)
 
-py-deps: ## Install Python deps for scripts/
-	python3 -m pip install -r scripts/requirements.txt
+py-deps: ## Install Python deps for scripts/python/
+	python3 -m pip install -r scripts/python/requirements.txt
 
 cert-check: ## TLS cert expiry (HOSTS="example.com www.example.com")
-	scripts/ssl-cert-check.sh $(HOSTS)
+	scripts/bash/ssl-cert-check.sh $(HOSTS)
 
 cleanup: ## Reclaim disk (docker, journals, package caches)
-	scripts/disk-cleanup.sh $(ARGS)
+	scripts/bash/disk-cleanup.sh $(ARGS)
 
 pod-debug: ## Pod diagnostics (TARGET=my-app NS=default)
-	scripts/pod-debug.sh $(TARGET) -n $(NS)
+	scripts/bash/pod-debug.sh $(TARGET) -n $(NS)
 
 rollback: ## kubectl rollout helper (ACTION=undo TARGET=my-app)
-	scripts/deploy-rollback.sh $(ACTION) $(TARGET) -n $(NS)
+	scripts/bash/deploy-rollback.sh $(ACTION) $(TARGET) -n $(NS)
 
 aws-inventory: py-deps ## AWS inventory: EC2/ECS/EKS/Lambda/RDS/S3
-	python3 scripts/aws_inventory.py $(ARGS)
+	python3 scripts/python/aws_inventory.py $(ARGS)
 
 alarms: py-deps ## CW alarm triage (ARGS="--state ALARM")
-	python3 scripts/cloudwatch_alarms.py $(ARGS)
+	python3 scripts/python/cloudwatch_alarms.py $(ARGS)
 
 cost-opt: ## AWS cost-waste findings (ARGS="--checks ebs eip --format json")
-	python3 scripts/aws_cost_optimizer.py $(ARGS)
+	python3 scripts/python/aws_cost_optimizer.py $(ARGS)
 
 cost-report: ## AWS spend report (ARGS="--days 30 --format table")
-	scripts/aws-cost-report.sh $(ARGS)
+	scripts/bash/aws-cost-report.sh $(ARGS)
 
 k8s-edit: ## Patch live K8s object (ARGS="deploy/my-app get spec.replicas")
-	python3 scripts/k8s_edit.py $(ARGS)
+	python3 scripts/python/k8s_edit.py $(ARGS)

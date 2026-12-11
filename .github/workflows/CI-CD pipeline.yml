@@ -61,6 +61,7 @@ jobs:
       # Sample has_projects: "true" when at least one project is detected, otherwise "false"
       has_projects: ${{ steps.scan.outputs.has_projects }}
       has_docker: ${{ steps.scan.outputs.has_docker }}
+      dockerfile: ${{ steps.scan.outputs.dockerfile }}
       app_type: ${{ steps.scan.outputs.app_type }}
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +102,21 @@ jobs:
               echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
               echo 'has_projects=true' >> "$GITHUB_OUTPUT"
             fi
-            if [ -f Dockerfile ]; then echo 'has_docker=true' >> "$GITHUB_OUTPUT"; else echo 'has_docker=false' >> "$GITHUB_OUTPUT"; fi
+            dockerfile=""
+            for c in Dockerfile docker/Dockerfile docker/app.Dockerfile; do
+              [ -f "$c" ] && dockerfile="$c" && break
+            done
+            if [ -z "$dockerfile" ]; then
+              dockerfile="$(find docker -maxdepth 1 \
+                \( -name '*.Dockerfile' -o -name 'Dockerfile.*' \) \
+                2>/dev/null | sort | head -1)"
+            fi
+            if [ -n "$dockerfile" ]; then
+              echo 'has_docker=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'has_docker=false' >> "$GITHUB_OUTPUT"
+            fi
+            echo "dockerfile=$dockerfile" >> "$GITHUB_OUTPUT"
             echo "Language override: $force_lang -> $app_type"
             echo "app_type=$app_type" >> "$GITHUB_OUTPUT"
             exit 0
@@ -187,14 +202,26 @@ jobs:
           fi
 
           # Docker
-          # - Dockerfile: Container build instructions (triggers ECR push & EKS/ECS deploy)
-          if [ -f Dockerfile ]; then
+          # - Dockerfile / docker/*.Dockerfile: container build instructions
+          #   (triggers ECR push & EKS/ECS deploy)
+          dockerfile=""
+          for c in Dockerfile docker/Dockerfile docker/app.Dockerfile; do
+            [ -f "$c" ] && dockerfile="$c" && break
+          done
+          if [ -z "$dockerfile" ]; then
+            dockerfile="$(find docker -maxdepth 1 \
+              \( -name '*.Dockerfile' -o -name 'Dockerfile.*' \) \
+              2>/dev/null | sort | head -1)"
+          fi
+          if [ -n "$dockerfile" ]; then
             echo 'has_docker=true' >> "$GITHUB_OUTPUT"
+            echo "dockerfile=$dockerfile" >> "$GITHUB_OUTPUT"
             if [ "$app_type" = "unknown" ]; then
               app_type="docker"
             fi
           else
             echo 'has_docker=false' >> "$GITHUB_OUTPUT"
+            echo 'dockerfile=' >> "$GITHUB_OUTPUT"
           fi
 
           if [ "${#items[@]}" -eq 0 ]; then
@@ -452,7 +479,9 @@ jobs:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t "$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG" .
+          docker build \
+            -f "${{ needs.detect.outputs.dockerfile }}" \
+            -t "$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG" .
           docker push "$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG"
           echo "image_uri=$REGISTRY/${{ env.ECR_REPOSITORY }}:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
 
@@ -556,6 +585,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ needs.detect.outputs.dockerfile }}
           push: true
           tags: |
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
@@ -1001,6 +1031,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ needs.detect.outputs.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
