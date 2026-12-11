@@ -40,6 +40,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   ├── aws-oidc-setup.sh          # bootstrap GitHub OIDC provider + IAM role + ECR
 │   ├── ec2-deploy.sh              # manual S3+SSM deploy to EC2
 │   ├── aws-cost-report.sh         # AWS Cost Explorer spend report (aws cli)
+│   ├── aws-cost-optimization.sh   # cost-waste findings: EBS/EIP/snapshots/EC2 (aws cli)
 │   ├── backup-postgres.sh         # pg_dump -> S3 with retention
 │   ├── validate_manifests.py      # YAML/K8s manifest linter (pyyaml)
 │   ├── notify_failure.py          # SMTP failure alert (argparse, smtplib)
@@ -48,6 +49,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   ├── cloudwatch_alarms.py       # CW alarm triage + SNS notify (boto3)
 │   ├── cw_logs_insights.py        # CloudWatch Logs Insights queries (boto3)
 │   ├── ec2_ssm_run.py             # run commands on EC2 via SSM (boto3)
+│   ├── aws_cost_optimizer.py      # cost-waste findings + CE rightsizing (boto3)
 │   └── requirements.txt           # Python deps (pyyaml, boto3)
 ├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
@@ -164,6 +166,7 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | `aws-oidc-setup.sh` | Bootstrap the GitHub→AWS OIDC provider + scoped IAM role (+ optional ECR repo); `--apply` to execute, dry-run by default |
 | `ec2-deploy.sh` | Manual S3 upload + SSM remote deploy to EC2 (mirrors the CI flow); `--dry-run` supported |
 | `aws-cost-report.sh` | Cost Explorer spend via AWS CLI (`--days`, `--granularity`, `--service`, `--format table`) |
+| `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI: unattached EBS, unassociated EIPs, old snapshots, stopped EC2; `--json` output |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
 
 ### Python (requires `pip install -r scripts/requirements.txt`)
@@ -177,6 +180,7 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | `cloudwatch_alarms.py` | List CW alarms by state; optionally publish firing alarms to SNS | `boto3` (paginators), `argparse`, `json` |
 | `cw_logs_insights.py` | Run CloudWatch Logs Insights queries, poll to completion, render table/JSON | `boto3`, `time`, `argparse` |
 | `ec2_ssm_run.py` | Execute shell commands/scripts on EC2 via SSM with polling (Python port of the deploy flow) | `boto3` SSM, `pathlib`, `argparse`, `time` |
+| `aws_cost_optimizer.py` | Cost-waste findings: low-CPU EC2 (CloudWatch), unattached EBS/EIPs, old snapshots, CE rightsizing recommendations | `boto3` (EC2/CW/CE), `datetime`, `argparse`, `json` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks

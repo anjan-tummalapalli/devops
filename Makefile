@@ -9,7 +9,8 @@ TF_DIR := terraform
 .PHONY: help up down logs ps build test clean fmt lint k8s-apply \
         k8s-delete kind-create kind-delete tf-init tf-plan tf-apply \
         skaffold-dev skaffold-run health k8s-validate validate-yaml \
-        py-deps cert-check cleanup pod-debug rollback aws-inventory alarms
+        py-deps cert-check cleanup pod-debug rollback aws-inventory alarms \
+        cost-opt cost-report
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -112,3 +113,9 @@ aws-inventory: py-deps ## AWS inventory: EC2/ECS/EKS/Lambda/RDS/S3
 
 alarms: py-deps ## CW alarm triage (ARGS="--state ALARM")
 	python3 scripts/cloudwatch_alarms.py $(ARGS)
+
+cost-opt: ## AWS cost-waste findings (ARGS="--checks ebs eip --format json")
+	python3 scripts/aws_cost_optimizer.py $(ARGS)
+
+cost-report: ## AWS spend report (ARGS="--days 30 --format table")
+	scripts/aws-cost-report.sh $(ARGS)
