@@ -10,7 +10,7 @@ TF_DIR := terraform
         k8s-delete kind-create kind-delete tf-init tf-plan tf-apply \
         skaffold-dev skaffold-run health k8s-validate validate-yaml \
         py-deps cert-check cleanup pod-debug rollback aws-inventory alarms \
-        cost-opt cost-report
+        cost-opt cost-report k8s-edit
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -119,3 +119,6 @@ cost-opt: ## AWS cost-waste findings (ARGS="--checks ebs eip --format json")
 
 cost-report: ## AWS spend report (ARGS="--days 30 --format table")
 	scripts/aws-cost-report.sh $(ARGS)
+
+k8s-edit: ## Patch live K8s object (ARGS="deploy/my-app get spec.replicas")
+	python3 scripts/k8s_edit.py $(ARGS)

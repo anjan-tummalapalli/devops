@@ -50,6 +50,8 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   ├── cw_logs_insights.py        # CloudWatch Logs Insights queries (boto3)
 │   ├── ec2_ssm_run.py             # run commands on EC2 via SSM (boto3)
 │   ├── aws_cost_optimizer.py      # cost-waste findings + CE rightsizing (boto3)
+│   ├── yaml_edit.py               # get/set/delete YAML values via dot-paths
+│   └── k8s_edit.py                # read/patch live K8s objects via kubectl JSON-patch
 │   └── requirements.txt           # Python deps (pyyaml, boto3)
 ├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
@@ -181,6 +183,8 @@ Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), 
 | `cw_logs_insights.py` | Run CloudWatch Logs Insights queries, poll to completion, render table/JSON | `boto3`, `time`, `argparse` |
 | `ec2_ssm_run.py` | Execute shell commands/scripts on EC2 via SSM with polling (Python port of the deploy flow) | `boto3` SSM, `pathlib`, `argparse`, `time` |
 | `aws_cost_optimizer.py` | Cost-waste findings: low-CPU EC2 (CloudWatch), unattached EBS/EIPs, old snapshots, CE rightsizing recommendations | `boto3` (EC2/CW/CE), `datetime`, `argparse`, `json` |
+| `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
+| `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks
