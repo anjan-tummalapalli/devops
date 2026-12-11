@@ -84,3 +84,132 @@ variable "ec2_instance_type" {
   type        = string
   default     = "t3.small"
 }
+
+variable "ec2_app_port" {
+  description = "Port the EC2 application listens on (used by ALB target group)"
+  type        = number
+  default     = 8080
+}
+
+# ---- Optional add-on modules (opentofu/terraform/addons.tf) ----
+
+variable "enable_acm_certificate" {
+  description = "Create an ACM certificate for ALB/CloudFront TLS"
+  type        = bool
+  default     = false
+}
+
+variable "enable_route53" {
+  description = "Create a Route53 hosted zone (and ALB alias when enabled)"
+  type        = bool
+  default     = false
+}
+
+variable "domain_name" {
+  description = "Domain name for ACM cert and Route53 records"
+  type        = string
+  default     = ""
+}
+
+variable "hosted_zone_name" {
+  description = "Route53 hosted zone name (e.g. example.com)"
+  type        = string
+  default     = ""
+}
+
+variable "enable_secrets_manager" {
+  description = "Create a Secrets Manager secret for app credentials"
+  type        = bool
+  default     = false
+}
+
+variable "app_secret_name" {
+  description = "Name of the Secrets Manager secret"
+  type        = string
+  default     = "my-app/secrets"
+}
+
+variable "database_url" {
+  description = "Database connection string stored in Secrets Manager"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "api_key" {
+  description = "API key stored in Secrets Manager"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "enable_cloudwatch_alarms" {
+  description = "Create CloudWatch alarms and a dashboard"
+  type        = bool
+  default     = false
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "SNS topic ARN for CloudWatch alarm actions (empty = no actions)"
+  type        = string
+  default     = ""
+}
+
+variable "enable_alb" {
+  description = "Create an internet-facing Application Load Balancer"
+  type        = bool
+  default     = false
+}
+
+variable "alb_ingress_cidr" {
+  description = "CIDR allowed to reach the ALB"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
+# NOTE: no WAFv2 module — terraform-aws-modules/wafv2 requires the AWS
+# provider v6 while the EKS module pins < 6.0. Use the community
+# umotif/aws-waf-webaclv2 module or native aws_wafv2_* resources if needed.
+
+variable "enable_rds" {
+  description = "Create an RDS PostgreSQL instance"
+  type        = bool
+  default     = false
+}
+
+variable "db_name" {
+  description = "Initial database name for RDS"
+  type        = string
+  default     = "myapp"
+}
+
+variable "db_username" {
+  description = "Master username for RDS"
+  type        = string
+  default     = "myapp"
+}
+
+variable "db_password" {
+  description = "Master password for RDS"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "db_instance_class" {
+  description = "RDS instance class"
+  type        = string
+  default     = "db.t3.micro"
+}
+
+variable "enable_backup" {
+  description = "Create an AWS Backup plan for EC2/RDS"
+  type        = bool
+  default     = false
+}
+
+variable "backup_vault_name" {
+  description = "AWS Backup vault name"
+  type        = string
+  default     = "my-app-backup-vault"
+}

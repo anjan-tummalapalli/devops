@@ -121,7 +121,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
-| **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), and SSM-managed EC2 (`terraform-aws-modules/ec2-instance`) |
+| **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance`), plus opt-in ACM/Route53/Secrets Manager/ALB/CloudWatch/RDS/Backup addons |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
@@ -260,6 +260,20 @@ AWS infrastructure is provisioned using official Terraform AWS modules in [`open
 | `s3_deploy_bucket` | `terraform-aws-modules/s3-bucket/aws` (`~> 4.0`) | Versioned, AES256-encrypted, private S3 bucket for JAR/artifact uploads (`S3_DEPLOY_BUCKET`) |
 | `ec2_app` | `terraform-aws-modules/ec2-instance/aws` (`~> 5.0`) | Amazon Linux 2023 EC2 instance with encrypted `gp3` root volume, security group, and SSM + S3 IAM instance profile (`EC2_INSTANCE_ID`) |
 
+Optional addons live in [`opentofu/terraform/addons.tf`](opentofu/terraform/addons.tf), each gated behind an `enable_*` variable (all default `false`):
+
+| Module / Resource | Source | Purpose (enable flag) |
+| --- | --- | --- |
+| `acm_certificate` | `terraform-aws-modules/acm/aws` (`~> 5.0`) | ACM certificate + DNS validation (`enable_acm`, `domain_name`, `hosted_zone_name`) |
+| `route53_zone` / `route53_records` | `terraform-aws-modules/route53/aws//modules/{zones,records}` (`~> 5.0`) | Hosted zone + ALB alias A record (`enable_route53`) |
+| `app_secret` | `terraform-aws-modules/secrets-manager/aws` (`~> 1.0`) | Secrets Manager secret for `DATABASE_URL`/`API_KEY` (`enable_secrets_manager`) |
+| `alb` | `terraform-aws-modules/alb/aws` (`~> 9.0`) | Internet-facing ALB with HTTPS listener + target group → EC2 (`enable_alb`, `alb_ingress_cidr`, `acm_certificate_arn`) |
+| `cloudwatch_ec2_cpu_alarm` / `cloudwatch_alb_5xx_alarm` | `terraform-aws-modules/cloudwatch/aws//modules/metric-alarm` (`~> 5.0`) + native `aws_cloudwatch_dashboard` | CPU >80% and ALB 5XX alarms with optional SNS actions + dashboard (`enable_cloudwatch_alarms`, `alarm_sns_topic_arn`) |
+| `rds` | `terraform-aws-modules/rds/aws` (`~> 6.0`) | PostgreSQL 16 instance in private subnets, encrypted storage (`enable_rds`, `db_instance_class`, `db_name`, `db_username`, `db_password`) |
+| AWS Backup | native `aws_backup_*` resources | Vault + daily plan (30-day retention) + IAM role for EC2/RDS (`enable_backup`, `backup_vault_name`) |
+
+> **Note:** `terraform-aws-modules/wafv2` is intentionally not used — it requires AWS provider v6 while `terraform-aws-modules/eks` `~> 20.0` pins `< 6.0.0`. For WAF, use the community `umotif/aws-waf-webaclv2` module or native `aws_wafv2_*` resources.
+
 ### Usage & Outputs
 
 ```bash
@@ -269,7 +283,7 @@ terraform plan     # or: tofu plan
 terraform apply    # or: tofu apply
 ```
 
-Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, and `ec2_instance_id`.
+Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, `ec2_instance_id`, plus addon outputs (`acm_certificate_arn`, `alb_dns_name`, `route53_nameservers`, `db_endpoint`, `backup_vault_name`, `cloudwatch_dashboard_name`).
 
 ## SonarCloud / SonarQube Configuration (`sonar/sonar-project.properties`)
 
