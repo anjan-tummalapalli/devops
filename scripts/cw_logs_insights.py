@@ -80,7 +80,7 @@ def print_table(rows: list[dict]) -> None:
     print("  ".join(f"{f:<{widths[f]}}" for f in fields))
     print("-" * (sum(widths.values()) + 2 * len(fields)))
     for row in rows[:50]:
-        print("  ".join(f"{str(row.get(f, '')):<{widths[f]}}" for f in fields))
+        print("  ".join(f"{row.get(f, '')!s:<{widths[f]}}" for f in fields))
     if len(rows) > 50:
         print(f"... {len(rows) - 50} more row(s) truncated")
 

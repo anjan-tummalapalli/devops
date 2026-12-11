@@ -49,7 +49,7 @@ def print_table(alarms: list[dict]) -> None:
         state = a.get("StateValue", "?")
         ts = a.get("StateUpdatedTimestamp", "")
         actions = ",".join(a.get("AlarmActions", [])[:1]) or "-"
-        print(f"{name:<45} {state:<18} {str(ts):<22} {actions[:40]}")
+        print(f"{name:<45} {state:<18} {ts!s:<22} {actions[:40]}")
     counts = {}
     for a in alarms:
         counts[a.get("StateValue", "?")] = (

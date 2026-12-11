@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from pathlib import Path
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
@@ -211,9 +210,7 @@ def main() -> int:
         return 1
 
     # Only mutating commands write back
-    if args.command in ("set", "delete") and args.file != "-":
-        save_docs(y, args.file, docs)
-    elif args.command in ("set", "delete"):
+    if args.command in ("set", "delete"):
         save_docs(y, args.file, docs)
     return rc
 
