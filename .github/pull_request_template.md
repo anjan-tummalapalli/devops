@@ -23,4 +23,4 @@
 
 - [ ] No secrets or credentials committed
 - [ ] README updated if behavior/config changed
-- [ ] `.trivyignore` / policy exceptions justified in comments
+- [ ] `trivy/.trivyignore` / policy exceptions justified in comments

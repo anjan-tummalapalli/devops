@@ -7,7 +7,7 @@ ci:
 
 iac:
   - changed-files:
-      - any-glob-to-any-file: terraform/**
+      - any-glob-to-any-file: opentofu/**
       - any-glob-to-any-file: k8s/**
       - any-glob-to-any-file: helm/**
       - any-glob-to-any-file: policies/**

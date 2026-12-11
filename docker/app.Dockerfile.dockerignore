@@ -3,7 +3,7 @@
 .gitignore
 README.md
 k8s/
-terraform/
+opentofu/
 helm/
 monitoring/
 node_modules/

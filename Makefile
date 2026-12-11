@@ -4,7 +4,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f docker/docker-compose.yml
 K8S_DIR := k8s
-TF_DIR := terraform
+TF_DIR := opentofu/terraform
 
 .PHONY: help up down logs ps build test clean fmt lint k8s-apply \
         k8s-delete kind-create kind-delete tf-init tf-plan tf-apply \
@@ -55,10 +55,10 @@ kind-delete: ## Delete the kind cluster
 	scripts/bash/kind-cluster.sh delete
 
 skaffold-dev: ## Live-reload dev loop against the kind cluster
-	skaffold dev -f skaffold.yaml
+	skaffold dev -f k8s/skaffold.yaml
 
 skaffold-run: ## One-shot build + deploy via skaffold
-	skaffold run -f skaffold.yaml
+	skaffold run -f k8s/skaffold.yaml
 
 ## ---------- Terraform / OpenTofu ----------
 

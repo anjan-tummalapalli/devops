@@ -18,17 +18,16 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── stale.yml                # Auto-close inactive issues/PRs
 │       └── label.yml                # Applies path-based labels to PRs
 ├── .pre-commit-config.yaml
-├── .trivyignore                   # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
+├── trivy/.trivyignore             # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
 ├── .gitignore / .gitattributes / .editorconfig
-├── .env.example / .envrc          # Local env template + direnv auto-load
+├── config/.env.example            # Local env template (copy to .env)
 ├── LICENSE / CODE_OF_CONDUCT.md
 ├── Makefile                       # Local dev tasks (up/down/k8s/tf/skaffold)
 ├── docker/                        # Container assets
 │   ├── app.Dockerfile             # Hardened non-root container build
 │   ├── app.Dockerfile.dockerignore
 │   └── docker-compose.yml         # App, PostgreSQL 16, Prometheus, Loki, Grafana, OTel, Splunk + UF
-├── sonar-project.properties         # SonarCloud / SonarQube configuration
-├── skaffold.yaml                  # Build + deploy loop for k8s (skaffold dev/run)
+├── sonar/sonar-project.properties # SonarCloud / SonarQube configuration
 ├── kind/cluster.yaml              # Local kind cluster config
 ├── scripts/                       # Automation scripts
 │   ├── bash/                      # Shell scripts (getopts, set -euo pipefail)
@@ -56,13 +55,15 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
 │       └── requirements.txt       # Python deps (pyyaml, boto3, ruamel)
-├── k8s/                           # Production EKS manifests (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
+├── k8s/                           # Production EKS manifests + skaffold.yaml
+│   │                               #   (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
 │   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
 ├── gitops/argocd-application.yaml   # Argo CD GitOps Application
 ├── policies/                        # Kyverno ClusterPolicy & External Secrets Operator
-├── terraform/                       # AWS VPC, ECR, EKS, EC2, and S3 modules (main.tf, variables.tf, outputs.tf)
-├── atlantis.yaml                  # Atlantis PR-based terraform automation
+├── opentofu/                        # OpenTofu/Terraform configs + atlantis.yaml
+├── opentofu/atlantis.yaml          # Atlantis PR-based terraform automation
+│                                   #   (NOTE: Atlantis requires this file at repo root)
 ├── ansible/                       # Ansible inventory example + EC2 provisioning playbook
 ├── packer/app.pkr.hcl             # Packer AMI build (AL2023 + Docker + Node.js)
 ├── monitoring/                      # Prometheus, alerts, Grafana datasources, OTel collector, Splunk configs
@@ -120,19 +121,19 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
-| **Terraform (IaC)** | [`terraform/main.tf`](terraform/main.tf), [`terraform/variables.tf`](terraform/variables.tf), [`terraform/outputs.tf`](terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), and SSM-managed EC2 (`terraform-aws-modules/ec2-instance`) |
+| **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), and SSM-managed EC2 (`terraform-aws-modules/ec2-instance`) |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
 | **Prometheus, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder with `inputs.conf`/`outputs.conf`/`indexes.conf`/`props.conf`; Splunk Cloud HEC option documented) |
-| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`.trivyignore`](.trivyignore), [`sonar-project.properties`](sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
+| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
 | **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
-| **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`.env.example`](.env.example), [`.envrc`](.envrc), [`skaffold.yaml`](skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
+| **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`config/.env.example`](config/.env.example), [`.envrc`](.envrc), [`k8s/skaffold.yaml`](k8s/skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
 | **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts) section |
-| **IaC Extras** | [`atlantis.yaml`](atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
+| **IaC Extras** | [`opentofu/atlantis.yaml`](opentofu/atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `opentofu/terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
 | **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
 
 ## Local Development
@@ -155,7 +156,7 @@ make tf-plan       # terraform init + plan (OpenTofu works too)
 make fmt           # terraform fmt
 ```
 
-Optional tooling: `direnv allow` auto-loads `.env` (copy `.env.example` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/bash/kind-cluster.sh`.
+Optional tooling: `direnv allow` auto-loads `.env` (copy `config/.env.example` to `.env` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/bash/kind-cluster.sh`.
 
 ## Automation Scripts
 
@@ -247,9 +248,9 @@ Production-grade Kubernetes manifests are located in [`k8s/`](k8s/) and are auto
 - **EKS IRSA OIDC Provider**: Required if using `eks.amazonaws.com/role-arn` in [`k8s/00-rbac.yaml`](k8s/00-rbac.yaml).
 - **Secrets Management (Recommended)**: Replace the placeholder values in [`k8s/01-config.yaml`](k8s/01-config.yaml) or manage them via AWS Secrets Manager CSI Driver / External Secrets Operator.
 
-## Terraform Infrastructure (`terraform/`)
+## Terraform / OpenTofu Infrastructure (`opentofu/terraform/`)
 
-AWS infrastructure is provisioned using official Terraform AWS modules in [`terraform/main.tf`](terraform/main.tf), [`terraform/variables.tf`](terraform/variables.tf), and [`terraform/outputs.tf`](terraform/outputs.tf):
+AWS infrastructure is provisioned using official Terraform AWS modules in [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`variables.tf`](opentofu/terraform/variables.tf), and [`outputs.tf`](opentofu/terraform/outputs.tf):
 
 | Module | Source | Resources & Purpose |
 | --- | --- | --- |
@@ -262,7 +263,7 @@ AWS infrastructure is provisioned using official Terraform AWS modules in [`terr
 ### Usage & Outputs
 
 ```bash
-cd terraform
+cd opentofu/terraform
 terraform init     # or: tofu init (OpenTofu-compatible)
 terraform plan     # or: tofu plan
 terraform apply    # or: tofu apply
@@ -270,9 +271,9 @@ terraform apply    # or: tofu apply
 
 Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, and `ec2_instance_id`.
 
-## SonarCloud / SonarQube Configuration (`sonar-project.properties`)
+## SonarCloud / SonarQube Configuration (`sonar/sonar-project.properties`)
 
-Static code analysis and quality gate settings are configured in [`sonar-project.properties`](sonar-project.properties):
+Static code analysis and quality gate settings are configured in [`sonar/sonar-project.properties`](sonar/sonar-project.properties):
 
 | Property | Value / Source | Purpose |
 | --- | --- | --- |
@@ -287,7 +288,7 @@ Static code analysis and quality gate settings are configured in [`sonar-project
 | `sonar.junit.reportPaths` | `target/surefire-reports,target/test-results` | Paths to JUnit XML test reports |
 | `sonar.projectName` / `sonar.projectVersion` | `${GITHUB_REF_NAME}` / `${GITHUB_SHA}` | Dynamic branch name and commit SHA metadata for each scan |
 
-> **Note**: [`sonar-project.properties`](sonar-project.properties) currently has initial placeholder keys at lines 1–5 followed by the SonarCloud overrides on lines 8–29 (the later values take precedence).
+> **Note**: [`sonar/sonar-project.properties`](sonar/sonar-project.properties) currently has initial placeholder keys at lines 1–5 followed by the SonarCloud overrides on lines 8–29 (the later values take precedence). Most Sonar scanners expect this file at the repo root — pass the path explicitly (e.g. `sonar.projectBaseDir`/scanner args) if a scanner doesn't pick it up from `sonar/`.
 
 ## EC2 Standalone Deployment (`deploy-to-ec2`)
 
