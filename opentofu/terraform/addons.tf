@@ -197,7 +197,7 @@ module "rds" {
   count = var.enable_rds ? 1 : 0
 
   source  = "terraform-aws-modules/rds/aws"
-  version = "~> 6.0"
+  version = "~> 7.2"
 
   identifier = "${var.cluster_name}-db"
 
