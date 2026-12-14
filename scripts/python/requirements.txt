@@ -11,7 +11,7 @@
 # (argparse, json, logging, pathlib, smtplib, urllib, datetime, etc.)
 # and need no installation.
 
-pyyaml>=6.0,<7
+pyyaml>=6.0.4,<7
 boto3>=1.34,<2
 botocore>=1.34,<2
 ruamel.yaml>=0.18,<1
