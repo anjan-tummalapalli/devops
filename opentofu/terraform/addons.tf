@@ -55,7 +55,7 @@ module "app_secret" {
   count = var.enable_secrets_manager ? 1 : 0
 
   source  = "terraform-aws-modules/secrets-manager/aws"
-  version = "~> 1.0"
+  version = "~> 2.2"
 
   name        = var.app_secret_name
   description = "Application secrets for ${var.app_secret_name}"
