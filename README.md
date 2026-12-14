@@ -130,7 +130,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts. Least-privilege `GITHUB_TOKEN`: `contents: read` workflow-wide, `id-token: write` only on AWS deploy jobs, `packages: write` only on the GHCR publish job |
 | **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
-| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus + Alertmanager, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
+| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus + Alertmanager, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder. Internal service ports bind to `127.0.0.1`; credentials are env-overridable |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
 | **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance`), plus opt-in ACM/Route53/Secrets Manager/ALB/CloudWatch/RDS/Backup/SNS/SQS/DynamoDB/ElastiCache/Lambda/EFS/IAM/SSM addons |
@@ -170,6 +170,8 @@ make fmt           # terraform fmt
 ```
 
 Optional tooling: `direnv allow` auto-loads `.env` (copy `config/.env.example` to `.env` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/bash/kind-cluster.sh`.
+
+> **Security note:** in `docker-compose.yml`, only the app port (`8080`) is published on all interfaces — Postgres, Grafana, Prometheus, Alertmanager, Loki, Splunk, and OTel ports bind to `127.0.0.1`. Default credentials (`postgres`/`admin`/`changeme`) are dev-only and overridable via `.env` (`POSTGRES_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `SPLUNK_PASSWORD`, `APP_DATABASE_URL`). Never expose this stack beyond localhost without changing them.
 
 ## Automation Scripts
 
