@@ -8,7 +8,7 @@ module "acm_certificate" {
   count = var.enable_acm_certificate ? 1 : 0
 
   source  = "terraform-aws-modules/acm/aws"
-  version = "~> 5.0"
+  version = "~> 6.3"
 
   domain_name       = var.domain_name
   zone_id           = var.enable_route53 ? module.route53_zone[0].route53_zone_zone_id[var.hosted_zone_name] : null
