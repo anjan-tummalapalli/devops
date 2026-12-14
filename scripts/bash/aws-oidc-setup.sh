@@ -72,8 +72,8 @@ TRUST_POLICY=$(cat <<EOF
     "Principal": { "Federated": "$OIDC_ARN" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
-      "StringEquals": { "${OIDC_HOST}:aud": "sts.amazonaws.com" },
-      "StringLike": {
+      "StringEquals": {
+        "${OIDC_HOST}:aud": "sts.amazonaws.com",
         "${OIDC_HOST}:sub": [
           "repo:${REPO}:ref:refs/heads/main",
           "repo:${REPO}:environment:development"
