@@ -104,3 +104,8 @@ output "cloudwatch_log_group_name" {
   description = "CloudWatch log group name (when enable_log_group)"
   value       = try(module.app_log_group[0].cloudwatch_log_group_name, null)
 }
+
+output "cloudwatch_dashboard_name" {
+  description = "CloudWatch dashboard name (when enable_cloudwatch_alarms)"
+  value       = try(aws_cloudwatch_dashboard.app[0].dashboard_name, null)
+}

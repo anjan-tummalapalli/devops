@@ -19,7 +19,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       └── label.yml                # Applies path-based labels to PRs
 ├── .pre-commit-config.yaml
 ├── trivy/.trivyignore             # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
-├── .gitignore / .gitattributes / .editorconfig
+├── .gitignore / .gitattributes / .editorconfig / .envrc
 ├── config/.env.example            # Local env template (copy to .env)
 ├── LICENSE / CODE_OF_CONDUCT.md
 ├── Makefile                       # Local dev tasks (up/down/k8s/tf/skaffold)
@@ -128,7 +128,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Prometheus, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder with `inputs.conf`/`outputs.conf`/`indexes.conf`/`props.conf`; Splunk Cloud HEC option documented) |
 | **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
-| **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker, and Terraform |
+| **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker (`/docker`), Terraform (`/opentofu/terraform`), and Python (`/scripts/python`) |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
 | **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
 | **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`config/.env.example`](config/.env.example), [`.envrc`](.envrc), [`k8s/skaffold.yaml`](k8s/skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
@@ -264,10 +264,10 @@ Optional addons live in [`opentofu/terraform/addons.tf`](opentofu/terraform/addo
 
 | Module / Resource | Source | Purpose (enable flag) |
 | --- | --- | --- |
-| `acm_certificate` | `terraform-aws-modules/acm/aws` (`~> 5.0`) | ACM certificate + DNS validation (`enable_acm`, `domain_name`, `hosted_zone_name`) |
+| `acm_certificate` | `terraform-aws-modules/acm/aws` (`~> 5.0`) | ACM certificate + DNS validation (`enable_acm_certificate`, `domain_name`, `hosted_zone_name`) |
 | `route53_zone` / `route53_records` | `terraform-aws-modules/route53/aws//modules/{zones,records}` (`~> 5.0`) | Hosted zone + ALB alias A record (`enable_route53`) |
 | `app_secret` | `terraform-aws-modules/secrets-manager/aws` (`~> 1.0`) | Secrets Manager secret for `DATABASE_URL`/`API_KEY` (`enable_secrets_manager`) |
-| `alb` | `terraform-aws-modules/alb/aws` (`~> 9.0`) | Internet-facing ALB with HTTPS listener + target group → EC2 (`enable_alb`, `alb_ingress_cidr`, `acm_certificate_arn`) |
+| `alb` | `terraform-aws-modules/alb/aws` (`~> 9.0`) | Internet-facing ALB with HTTPS listener + target group → EC2 (`enable_alb`, `alb_ingress_cidr`); auto-wires the ACM cert when `enable_acm_certificate` is set |
 | `cloudwatch_ec2_cpu_alarm` / `cloudwatch_alb_5xx_alarm` | `terraform-aws-modules/cloudwatch/aws//modules/metric-alarm` (`~> 5.0`) + native `aws_cloudwatch_dashboard` | CPU >80% and ALB 5XX alarms with optional SNS actions + dashboard (`enable_cloudwatch_alarms`, `alarm_sns_topic_arn`) |
 | `rds` | `terraform-aws-modules/rds/aws` (`~> 6.0`) | PostgreSQL 16 instance in private subnets, encrypted storage (`enable_rds`, `db_instance_class`, `db_name`, `db_username`, `db_password`) |
 | AWS Backup | native `aws_backup_*` resources | Vault + daily plan (30-day retention) + IAM role for EC2/RDS (`enable_backup`, `backup_vault_name`) |
@@ -292,7 +292,7 @@ terraform plan     # or: tofu plan
 terraform apply    # or: tofu apply
 ```
 
-Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, `ec2_instance_id`, plus addon outputs (`acm_certificate_arn`, `alb_dns_name`, `route53_nameservers`, `db_endpoint`, `backup_vault_name`, `cloudwatch_dashboard_name`, `sns_topic_arn`, `sqs_queue_url`, `dynamodb_table_arn`, `elasticache_primary_endpoint`, `lambda_function_arn`, `efs_dns_name`, `app_iam_role_arn`, `ssm_parameter_arn`, `cloudwatch_log_group_name`).
+Key outputs (`terraform output`): `ecr_repository_url`, `eks_cluster_name`, `eks_cluster_endpoint`, `s3_deploy_bucket_name`, `ec2_instance_id`, plus addon outputs (`acm_certificate_arn`, `alb_dns_name`, `route53_nameservers`, `app_secret_arn`, `rds_endpoint`, `backup_vault_name`, `cloudwatch_dashboard_name`, `sns_topic_arn`, `sqs_queue_url`, `sqs_dlq_arn`, `dynamodb_table_arn`, `elasticache_primary_endpoint`, `lambda_function_arn`, `efs_dns_name`, `app_iam_role_arn`, `ssm_parameter_arn`, `cloudwatch_log_group_name`).
 
 ## SonarCloud / SonarQube Configuration (`sonar/sonar-project.properties`)
 
@@ -352,9 +352,9 @@ Update the top-level `env:` block in [`.github/workflows/CI-CD pipeline.yml`](.g
 
 - **`env` variables**: `AWS_REGION`, `ECR_REPOSITORY`, `EKS_CLUSTER_NAME`, `EKS_NAMESPACE`, `EKS_DEPLOYMENT`, `CONTAINER_NAME`, `ECS_TASK_DEFINITION`, `ECS_SERVICE`, `ECS_CLUSTER`, `S3_DEPLOY_BUCKET`, `EC2_INSTANCE_ID`, `EC2_APP_DIR`, `EC2_SERVICE_NAME`, `EC2_APP_PORT`
 - **Repository secrets (AWS OIDC)**: `AWS_ECR_ROLE_ARN`, `AWS_EKS_ROLE_ARN`, `AWS_EC2_ROLE_ARN`
-- **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
+- **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, `deploy-rust-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
 - **Repository variables (feature flags)**: AWS deploy jobs and email alerts are gated behind variables so CI passes before AWS/SMTP is provisioned:
-  - `ENABLE_AWS_DEPLOY`: set to `true` to enable `build-and-push-ecr`, `deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, and `deploy-to-ec2`
+  - `ENABLE_AWS_DEPLOY`: set to `true` to enable `build-and-push-ecr`, `deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, and `deploy-rust-to-ec2`
   - `ENABLE_EMAIL_ALERTS`: set to `true` to enable the `notify-failure` SMTP email job (requires the SMTP secrets below)
 - **Repository secrets (Email alerts)**: `SMTP_SERVER`, `SMTP_PORT` (defaults to `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `ALERT_EMAIL_TO`
 - **Repository secrets (SonarCloud)**: `SONARCLOUD_TOKEN`
