@@ -116,7 +116,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 
 | Tool | Files | Purpose & Configuration |
 | --- | --- | --- |
-| **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts |
+| **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts. Least-privilege `GITHUB_TOKEN`: `contents: read` workflow-wide, `id-token: write` only on AWS deploy jobs, `packages: write` only on the GHCR publish job |
 | **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
 | **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
@@ -358,3 +358,4 @@ Update the top-level `env:` block in [`.github/workflows/CI-CD pipeline.yml`](.g
   - `ENABLE_EMAIL_ALERTS`: set to `true` to enable the `notify-failure` SMTP email job (requires the SMTP secrets below)
 - **Repository secrets (Email alerts)**: `SMTP_SERVER`, `SMTP_PORT` (defaults to `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `ALERT_EMAIL_TO`
 - **Repository secrets (SonarCloud)**: `SONARCLOUD_TOKEN`
+- **Token permissions**: `GITHUB_TOKEN` is scoped per job — `contents: read` everywhere, `id-token: write` only where AWS OIDC is used, `packages: write` only for GHCR publish. `security-scan.yml` runs with `contents: read` only

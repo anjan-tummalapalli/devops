@@ -29,8 +29,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  packages: write
 
 env:
   AWS_REGION: us-east-1
@@ -450,6 +448,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -520,6 +522,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: Download Java artifact
         uses: actions/download-artifact@v8
@@ -562,6 +568,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_uri: ${{ steps.set-uri.outputs.image_uri }}
+
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout source code
@@ -610,6 +620,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -655,6 +669,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
     timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout source code
@@ -839,6 +857,10 @@ jobs:
     environment: development
     timeout-minutes: 30
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -1002,6 +1024,10 @@ jobs:
        (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
       (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout source code
