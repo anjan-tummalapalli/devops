@@ -6,11 +6,16 @@ updates:
       interval: "weekly"
 
   - package-ecosystem: "docker"
-    directory: "/"
+    directory: "/docker"
     schedule:
       interval: "weekly"
 
   - package-ecosystem: "terraform"
-    directory: "/terraform"
+    directory: "/opentofu/terraform"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "pip"
+    directory: "/scripts/python"
     schedule:
       interval: "weekly"

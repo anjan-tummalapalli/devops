@@ -1,10 +1,25 @@
 # Default owners for everything in the repo.
 # Replace @anjan-tummalapalli with your team/org before relying on this.
-* @anjan-tummalapalli
+*                                     @anjan-tummalapalli
 
 # Infrastructure & pipeline changes need explicit review
-/.github/workflows/ @anjan-tummalapalli
-/opentofu/          @anjan-tummalapalli
-/k8s/                @anjan-tummalapalli
-/policies/           @anjan-tummalapalli
-/monitoring/         @anjan-tummalapalli
+/.github/                @anjan-tummalapalli
+/.github/workflows/      @anjan-tummalapalli
+/opentofu/               @anjan-tummalapalli
+/k8s/                    @anjan-tummalapalli
+/helm/                   @anjan-tummalapalli
+/gitops/                 @anjan-tummalapalli
+/policies/               @anjan-tummalapalli
+/monitoring/             @anjan-tummalapalli
+/ansible/                @anjan-tummalapalli
+/packer/                 @anjan-tummalapalli
+/kind/                   @anjan-tummalapalli
+
+# Application & developer tooling
+/docker/                 @anjan-tummalapalli
+/scripts/                @anjan-tummalapalli
+/config/                 @anjan-tummalapalli
+/sonar/                  @anjan-tummalapalli
+/trivy/                  @anjan-tummalapalli
+/Makefile                @anjan-tummalapalli
+/.pre-commit-config.yaml @anjan-tummalapalli

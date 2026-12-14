@@ -15,7 +15,7 @@
 
 <!-- How was this tested? Commands run, manual verification, screenshots. -->
 
-- [ ] `docker compose config` validates
+- [ ] `docker compose -f docker/docker-compose.yml config` validates
 - [ ] YAML manifests parse (`kubectl apply --dry-run=client -f k8s/`)
 - [ ] CI pipeline passes on this branch
 

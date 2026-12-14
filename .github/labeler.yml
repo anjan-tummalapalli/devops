@@ -4,14 +4,20 @@
 ci:
   - changed-files:
       - any-glob-to-any-file: .github/workflows/**
+      - any-glob-to-any-file: .pre-commit-config.yaml
+      - any-glob-to-any-file: sonar/**
+      - any-glob-to-any-file: trivy/**
+      - any-glob-to-any-file: config/**
 
 iac:
   - changed-files:
       - any-glob-to-any-file: opentofu/**
       - any-glob-to-any-file: k8s/**
       - any-glob-to-any-file: helm/**
-      - any-glob-to-any-file: policies/**
       - any-glob-to-any-file: gitops/**
+      - any-glob-to-any-file: policies/**
+      - any-glob-to-any-file: ansible/**
+      - any-glob-to-any-file: packer/**
 
 docker:
   - changed-files:
@@ -22,6 +28,12 @@ docker:
 monitoring:
   - changed-files:
       - any-glob-to-any-file: monitoring/**
+
+scripts:
+  - changed-files:
+      - any-glob-to-any-file: scripts/**
+      - any-glob-to-any-file: kind/**
+      - any-glob-to-any-file: Makefile
 
 documentation:
   - changed-files:
