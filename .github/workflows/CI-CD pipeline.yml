@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD pipeline
 
 on:
   push:
@@ -64,7 +64,7 @@ jobs:
       dockerfile: ${{ steps.scan.outputs.dockerfile }}
       app_type: ${{ steps.scan.outputs.app_type }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - id: scan
         shell: bash
@@ -254,12 +254,12 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ---------- toolchains (adjust versions to your projects) ----------
       - name: Set up Java
         if: matrix.app_type == 'maven' || matrix.app_type == 'gradle'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -267,34 +267,34 @@ jobs:
 
       - name: Set up .NET
         if: matrix.app_type == 'dotnet'
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
 
       - name: Set up MSBuild (Windows)
         if: matrix.app_type == 'windows-msbuild'
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
 
       - name: Set up NuGet (Windows)
         if: matrix.app_type == 'windows-msbuild'
-        uses: nuget/setup-nuget@v2
+        uses: nuget/setup-nuget@v4
 
       - name: Set up Node
         if: matrix.app_type == 'npm'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22.19.1
+          node-version: "22"
 
       - name: Set up Python
         if: matrix.app_type == 'python'
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Set up Go
         if: matrix.app_type == 'go'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: 1.23.4
 
@@ -351,7 +351,7 @@ jobs:
 
       - name: Upload Windows build artifacts
         if: matrix.os == 'windows-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-app-${{ matrix.app_type }}
           path: |
@@ -452,19 +452,19 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download Java artifact
         if: |
           needs.detect.outputs.app_type == 'java-maven' ||
           needs.detect.outputs.app_type == 'java-gradle'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: application-jar
           path: .
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::123456789012:role/github-actions-ecs-deploy-role
           aws-region: ${{ env.AWS_REGION }}
@@ -522,13 +522,13 @@ jobs:
 
     steps:
       - name: Download Java artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: application-jar
           path: artifact
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role
           aws-region: ${{ env.AWS_REGION }}
@@ -565,10 +565,10 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ECR_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ecr-push-role' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -578,11 +578,11 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build and push Docker image to ECR
         id: image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ needs.detect.outputs.dockerfile }}
@@ -612,10 +612,10 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_EKS_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-eks-deploy-role' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -658,15 +658,15 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22.19.1
+          node-version: "22"
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_EC2_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -841,7 +841,7 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -850,7 +850,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_EC2_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-ec2-deploy-role' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1005,13 +1005,13 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1019,7 +1019,7 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -1028,7 +1028,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ needs.detect.outputs.dockerfile }}
@@ -1064,7 +1064,7 @@ jobs:
 
     steps:
       - name: Send failure email
-        uses: dawidd6/action-send-mail@v3
+        uses: dawidd6/action-send-mail@v24
         with:
           server_address: ${{ secrets.SMTP_SERVER }}
           server_port: ${{ secrets.SMTP_PORT || '587' }}
