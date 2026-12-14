@@ -2,7 +2,7 @@
 # Ingress (AWS ALB via AWS Load Balancer Controller) — tunable annotations:
 #
 # alb.ingress.kubernetes.io/scheme            — internet-facing | internal
-# alb.ingress.kubernetes.io/target-type       — ip (pod IPs) | instance (nodes)
+# alb.ingress.kubernetes.io/target-type  — ip (pods) | instance (nodes)
 # alb.ingress.kubernetes.io/listen-ports      — HTTP/HTTPS port mapping
 # alb.ingress.kubernetes.io/ssl-redirect      — "443" forces HTTPS
 # alb.ingress.kubernetes.io/certificate-arn   — ACM cert ARN(s),

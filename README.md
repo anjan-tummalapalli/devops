@@ -21,7 +21,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── trivy/.trivyignore             # Accepted-risk suppressions for Trivy IaC scans (AVD-AWS-0104 egress)
 ├── .gitignore / .gitattributes / .editorconfig / .envrc
 ├── config/.env.example            # Local env template (copy to .env)
-├── LICENSE / CODE_OF_CONDUCT.md
+├── LICENSE / CODE_OF_CONDUCT.md / CONTRIBUTING.md
 ├── Makefile                       # Local dev tasks (up/down/k8s/tf/skaffold)
 ├── docker/                        # Container assets
 │   ├── app.Dockerfile             # Hardened non-root container build
@@ -66,7 +66,14 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │                                   #   (NOTE: Atlantis requires this file at repo root)
 ├── ansible/                       # Ansible inventory example + EC2 provisioning playbook
 ├── packer/app.pkr.hcl             # Packer AMI build (AL2023 + Docker + Node.js)
-├── monitoring/                      # Prometheus, alerts, Grafana datasources, OTel collector, Splunk configs
+├── monitoring/                      # Prometheus, alerts, Alertmanager, Grafana, Loki, OTel, Splunk
+│   ├── prometheus.yml               #   scrape config + alerting -> alertmanager:9093
+│   ├── alert-rules.yml              #   Prometheus alert rules (AppInstanceDown, HighMemoryUsage)
+│   ├── alertmanager.yml             #   alert routing (critical/warning receivers)
+│   ├── loki-config.yaml             #   Loki single-binary config (30d retention)
+│   ├── grafana/provisioning/        #   datasource provisioning (Prometheus + Loki)
+│   ├── otel-collector-config.yaml   #   OTLP collector config
+│   └── splunk/                      #   Splunk indexes/props/inputs/outputs conf
 └── tests/load/k6-smoke-test.js      # k6 smoke & load test
 ```
 
@@ -118,15 +125,15 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts. Least-privilege `GITHUB_TOKEN`: `contents: read` workflow-wide, `id-token: write` only on AWS deploy jobs, `packages: write` only on the GHCR publish job |
 | **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
-| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
+| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus + Alertmanager, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
 | **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance`), plus opt-in ACM/Route53/Secrets Manager/ALB/CloudWatch/RDS/Backup/SNS/SQS/DynamoDB/ElastiCache/Lambda/EFS/IAM/SSM addons |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
-| **Prometheus, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping & alerts, Grafana dashboards (Prometheus + Loki datasources), OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder with `inputs.conf`/`outputs.conf`/`indexes.conf`/`props.conf`; Splunk Cloud HEC option documented) |
-| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vulns/misconfig/secrets, `v0.36.0`), Gitleaks (secret scanning), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
+| **Prometheus, Alertmanager, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/alertmanager.yml`](monitoring/alertmanager.yml), [`monitoring/loki-config.yaml`](monitoring/loki-config.yaml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping, alert rules routed through Alertmanager (severity-based receivers with commented PagerDuty/Slack/SMTP examples), Grafana datasources (Prometheus + Loki), Loki log store with 30-day retention, OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder; Splunk Cloud HEC option documented) |
+| **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vuln/misconfig/secret), Gitleaks (secret scanning), `dependency-review-action` (blocks PRs adding high/critical vulns), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker (`/docker`), Terraform (`/opentofu/terraform`), and Python (`/scripts/python`) |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
@@ -134,7 +141,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`config/.env.example`](config/.env.example), [`.envrc`](.envrc), [`k8s/skaffold.yaml`](k8s/skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
 | **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts) section |
 | **IaC Extras** | [`opentofu/atlantis.yaml`](opentofu/atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `opentofu/terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
-| **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
+| **Repo Hygiene** | [`.gitignore`](.gitignore), [`.gitattributes`](.gitattributes), [`LICENSE`](LICENSE), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`.editorconfig`](.editorconfig), [`.github/CODEOWNERS`](.github/CODEOWNERS), [`.github/pull_request_template.md`](.github/pull_request_template.md), [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/), [`.github/labeler.yml`](.github/labeler.yml), [`.github/workflows/stale.yml`](.github/workflows/stale.yml), [`.github/workflows/label.yml`](.github/workflows/label.yml) | License, code of conduct, contribution guidelines (80-col style, security rules), ownership, PR/issue templates, path-based PR labeling, and stale-issue automation |
 
 ## Local Development
 

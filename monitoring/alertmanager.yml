@@ -1,0 +1,58 @@
+# Alertmanager config for local development.
+#
+# Routing: alerts are grouped by alertname+severity; critical alerts go
+# to 'pagerduty' (webhook placeholder), warnings to 'slack', everything
+# else to 'null' (discarded). Replace the receiver stubs with real
+# integrations — examples are included but commented out.
+#
+# Env-var driven SMTP example for real deployments:
+#   global:
+#     smtp_smarthost: $SMTP_HOST
+#     smtp_from: $SMTP_FROM
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "null"
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: "pagerduty"
+      continue: false
+    - matchers:
+        - severity="warning"
+      receiver: "slack"
+      continue: false
+
+receivers:
+  # Default sink — alerts that match no route are discarded.
+  - name: "null"
+
+  # Critical alerts — replace with your paging integration.
+  # PagerDuty Events API v2 example:
+  # - name: "pagerduty"
+  #   webhook_configs:
+  #     - url: "https://events.pagerduty.com/v2/enqueue"
+  #       send_resolved: true
+  # Email example (requires global smtp_* settings):
+  - name: "pagerduty"
+    email_configs:
+      - to: "oncall@example.com"
+        send_resolved: true
+
+  # Warning alerts — replace with your chat integration.
+  # Slack example (needs a bot token; store it in a secret, not here):
+  # - name: "slack"
+  #   slack_configs:
+  #     - api_url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+  #       channel: "#alerts"
+  #       send_resolved: true
+  - name: "slack"
+    webhook_configs:
+      - url: "http://localhost:9/unused"
+        send_resolved: true
