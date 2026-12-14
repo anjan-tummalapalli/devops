@@ -177,7 +177,7 @@ scripts/python/requirements.txt`).
 | `aws-oidc-setup.sh` | Bootstrap the GitHub→AWS OIDC provider + scoped IAM role (+ optional ECR repo); `--apply` to execute, dry-run by default |
 | `ec2-deploy.sh` | Manual S3 upload + SSM remote deploy to EC2 (mirrors the CI flow); `--dry-run` supported |
 | `aws-cost-report.sh` | Cost Explorer spend via AWS CLI (`--days`, `--granularity`, `--service`, `--format table`) |
-| `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI: unattached EBS, unassociated EIPs, old snapshots, stopped EC2; `--json` output |
+| `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI across EC2/EBS/EIP/snapshots/RDS/S3/CloudWatch Logs: unattached volumes, gp2→gp3 candidates, unassociated EIPs, old snapshots, stopped instances, incomplete multipart uploads, log groups without retention; `--json` output |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
 
 ### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
@@ -191,7 +191,7 @@ scripts/python/requirements.txt`).
 | `cloudwatch_alarms.py` | List CW alarms by state; optionally publish firing alarms to SNS | `boto3` (paginators), `argparse`, `json` |
 | `cw_logs_insights.py` | Run CloudWatch Logs Insights queries, poll to completion, render table/JSON | `boto3`, `time`, `argparse` |
 | `ec2_ssm_run.py` | Execute shell commands/scripts on EC2 via SSM with polling (Python port of the deploy flow) | `boto3` SSM, `pathlib`, `argparse`, `time` |
-| `aws_cost_optimizer.py` | Cost-waste findings: low-CPU EC2 (CloudWatch), unattached EBS/EIPs, old snapshots, CE rightsizing recommendations | `boto3` (EC2/CW/CE), `datetime`, `argparse`, `json` |
+| `aws_cost_optimizer.py` | Cost-waste findings across 10 AWS services: low-CPU EC2, gp2 volumes, unattached EBS, unassociated EIPs, old snapshots, stopped/low-CPU RDS, zero-invocation Lambda, S3 incomplete multipart uploads, CloudWatch log groups without retention, CE rightsizing recommendations | `boto3` (EC2/RDS/Lambda/S3/Logs/CW/CE), `datetime`, `argparse`, `json` |
 | `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
 | `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
 

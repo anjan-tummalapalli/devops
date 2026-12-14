@@ -3,9 +3,14 @@
 
 Checks (all read-only):
   * EC2 instances with low CPU utilization (<5% avg over --days)
+  * gp2 EBS volumes (gp3 is ~20% cheaper for same performance)
   * Unattached EBS volumes
   * Unassociated Elastic IPs (billed when unattached)
   * Old EBS snapshots (> --snapshot-days)
+  * RDS instances with low CPU or stopped status
+  * Lambda functions with zero invocations in --days
+  * S3 buckets with incomplete multipart uploads (billed storage)
+  * CloudWatch log groups with no retention set
   * Cost Explorer rightsizing recommendations (if CE access exists)
 
 Usage:
@@ -29,7 +34,18 @@ from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("cost-opt")
 
-CHECKS = ["ec2-cpu", "ebs", "eip", "snapshots", "rightsizing"]
+CHECKS = [
+    "ec2-cpu",
+    "gp2",
+    "ebs",
+    "eip",
+    "snapshots",
+    "rds",
+    "lambda",
+    "s3-mpu",
+    "log-retention",
+    "rightsizing",
+]
 CPU_THRESHOLD = 5.0  # percent average CPU to flag as underutilized
 
 
@@ -104,6 +120,28 @@ def check_ebs(session) -> list[dict]:
     ]
 
 
+def check_gp2(session) -> list[dict]:
+    """Flag gp2 volumes — gp3 offers ~20% savings at equal performance."""
+    ec2 = session.client("ec2")
+    vols = _safe(
+        lambda: ec2.describe_volumes(
+            Filters=[{"Name": "volume-type", "Values": ["gp2"]}]
+        ).get("Volumes", []),
+        [],
+    )
+    return [
+        {
+            "id": v["VolumeId"],
+            "size_gb": v["Size"],
+            "state": v["State"],
+            "recommendation": (
+                "Migrate to gp3 (~20% cheaper, 3000 IOPS baseline)"
+            ),
+        }
+        for v in vols
+    ]
+
+
 def check_eip(session) -> list[dict]:
     ec2 = session.client("ec2")
     addrs = _safe(lambda: ec2.describe_addresses().get("Addresses", []), [])
@@ -137,6 +175,167 @@ def check_snapshots(session, days: int) -> list[dict]:
     ]
 
 
+def check_rds(session, days: int) -> list[dict]:
+    """Flag RDS instances that are stopped or have low avg CPU."""
+    rds = session.client("rds")
+    cw = session.client("cloudwatch")
+    dbs = _safe(
+        lambda: rds.describe_db_instances().get("DBInstances", []), []
+    )
+
+    end = dt.datetime.now(dt.timezone.utc)
+    start = end - dt.timedelta(days=days)
+    findings = []
+    for db in dbs:
+        name = db["DBInstanceIdentifier"]
+        status = db.get("DBInstanceStatus", "?")
+        if status == "stopped":
+            findings.append(
+                {
+                    "id": name,
+                    "class": db.get("DBInstanceClass", "?"),
+                    "status": status,
+                    "recommendation": (
+                        "Stopped >7 days still bills storage — "
+                        "snapshot and delete, or restart"
+                    ),
+                }
+            )
+            continue
+        stats = _safe(
+            lambda n=name: cw.get_metric_statistics(
+                Namespace="AWS/RDS",
+                MetricName="CPUUtilization",
+                Dimensions=[{"Name": "DBInstanceIdentifier", "Value": n}],
+                StartTime=start,
+                EndTime=end,
+                Period=3600,
+                Statistics=["Average"],
+            ).get("Datapoints", []),
+            [],
+        )
+        if not stats:
+            continue
+        avg = sum(d["Average"] for d in stats) / len(stats)
+        if avg < CPU_THRESHOLD:
+            findings.append(
+                {
+                    "id": name,
+                    "class": db.get("DBInstanceClass", "?"),
+                    "avg_cpu_pct": round(avg, 2),
+                    "recommendation": "Consider stopping or rightsizing",
+                }
+            )
+    return findings
+
+
+def check_lambda(session, days: int) -> list[dict]:
+    """Flag Lambda functions with zero invocations over --days."""
+    lam = session.client("lambda")
+    cw = session.client("cloudwatch")
+
+    functions = []
+    try:
+        marker = None
+        while True:
+            kwargs = {"Marker": marker} if marker else {}
+            resp = lam.list_functions(**kwargs)
+            functions.extend(resp.get("Functions", []))
+            marker = resp.get("NextMarker")
+            if not marker:
+                break
+    except (ClientError, BotoCoreError) as exc:
+        log.warning("lambda list_functions failed: %s", exc)
+        return []
+
+    end = dt.datetime.now(dt.timezone.utc)
+    start = end - dt.timedelta(days=days)
+    findings = []
+    for fn in functions:
+        name = fn["FunctionName"]
+        stats = _safe(
+            lambda n=name: cw.get_metric_statistics(
+                Namespace="AWS/Lambda",
+                MetricName="Invocations",
+                Dimensions=[{"Name": "FunctionName", "Value": n}],
+                StartTime=start,
+                EndTime=end,
+                Period=86400,
+                Statistics=["Sum"],
+            ).get("Datapoints", []),
+            [],
+        )
+        total = sum(d["Sum"] for d in stats)
+        if total == 0:
+            findings.append(
+                {
+                    "id": name,
+                    "runtime": fn.get("Runtime", "?"),
+                    "memory_mb": fn.get("MemorySize", "?"),
+                    "recommendation": (
+                        "Zero invocations in "
+                        f"{days}d — delete or archive"
+                    ),
+                }
+            )
+    return findings
+
+
+def check_s3_mpu(session) -> list[dict]:
+    """Flag incomplete multipart uploads (parts billed as storage)."""
+    s3 = session.client("s3")
+    buckets = _safe(lambda: s3.list_buckets().get("Buckets", []), [])
+    findings = []
+    for b in buckets:
+        name = b["Name"]
+        resp = _safe(lambda n=name: s3.list_multipart_uploads(Bucket=n), {})
+        for up in resp.get("Uploads", []):
+            findings.append(
+                {
+                    "bucket": name,
+                    "key": up["Key"],
+                    "initiated": str(up.get("Initiated", "?"))[:10],
+                    "recommendation": (
+                        "Abort multipart upload — parts billed as storage"
+                    ),
+                }
+            )
+    return findings
+
+
+def check_log_retention(session) -> list[dict]:
+    """Flag CloudWatch log groups with no retention (never expire)."""
+    logs = session.client("logs")
+    groups = []
+    try:
+        marker = None
+        while True:
+            kwargs = {"limit": 50}
+            if marker:
+                kwargs["nextToken"] = marker
+            resp = logs.describe_log_groups(**kwargs)
+            groups.extend(resp.get("logGroups", []))
+            marker = resp.get("nextToken")
+            if not marker:
+                break
+    except (ClientError, BotoCoreError) as exc:
+        log.warning("logs describe_log_groups failed: %s", exc)
+        return []
+
+    return [
+        {
+            "id": g["logGroupName"],
+            "stored_mb": round(g.get("storedBytes", 0) / 1e6, 1),
+            "retention_days": g.get("retentionInDays", "never"),
+            "recommendation": (
+                "Set retentionInDays — unbounded logs grow forever"
+            ),
+        }
+        for g in groups
+        if not g.get("retentionInDays")
+    ]
+
+
 def check_rightsizing(session) -> list[dict]:
     ce = session.client("ce")
     resp = _safe(
@@ -161,9 +360,14 @@ def check_rightsizing(session) -> list[dict]:
 
 CHECK_FUNCS = {
     "ec2-cpu": lambda s, d, sd: check_ec2_cpu(s, d),
+    "gp2": lambda s, d, sd: check_gp2(s),
     "ebs": lambda s, d, sd: check_ebs(s),
     "eip": lambda s, d, sd: check_eip(s),
     "snapshots": lambda s, d, sd: check_snapshots(s, sd),
+    "rds": lambda s, d, sd: check_rds(s, d),
+    "lambda": lambda s, d, sd: check_lambda(s, d),
+    "s3-mpu": lambda s, d, sd: check_s3_mpu(s),
+    "log-retention": lambda s, d, sd: check_log_retention(s),
     "rightsizing": lambda s, d, sd: check_rightsizing(s),
 }
 
