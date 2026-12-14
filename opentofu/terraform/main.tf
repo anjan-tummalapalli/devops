@@ -26,7 +26,7 @@ data "aws_ami" "al2023" {
 # 1. Amazon ECR Module
 module "ecr" {
   source  = "terraform-aws-modules/ecr/aws"
-  version = "~> 2.0"
+  version = "~> 3.2"
 
   repository_name                 = var.ecr_repository_name
   repository_image_tag_mutability = "IMMUTABLE"
