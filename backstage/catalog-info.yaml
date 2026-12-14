@@ -1,0 +1,39 @@
+# Backstage Software Catalog entity for this repository.
+# Loaded by the 'file' catalog location in app-config.yaml.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: devops-toolchain
+  title: Universal DevOps Toolchain
+  description: >-
+    Polyglot CI/CD pipeline, containerization, Kubernetes manifests,
+    GitOps, Terraform/OpenTofu IaC, and full observability stack.
+  annotations:
+    github.com/project-slug: anjan-tummalapalli/devops
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: service
+  lifecycle: production
+  owner: anjan-tummalapalli
+  system: devops-platform
+  providesApis:
+    - universal-ci-cd-api
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: universal-ci-cd-api
+  description: GitHub Actions CI/CD pipeline API surface
+spec:
+  type: openapi
+  lifecycle: production
+  owner: anjan-tummalapalli
+  definition: |
+    openapi: 3.0.0
+    info:
+      title: Universal CI/CD Pipeline
+      version: "1.0.0"
+    paths:
+      /healthz:
+        get:
+          summary: Application health check

@@ -1,0 +1,51 @@
+# Backstage app-config — minimal local development configuration.
+# Docs: https://backstage.io/docs/getting-started/configuration
+
+app:
+  title: DevOps Portal
+  baseUrl: http://localhost:7007
+
+organization:
+  name: My Org
+
+backend:
+  # Local disk database for dev; use Postgres in real deployments.
+  database:
+    client: better-sqlite3
+    connection: ':memory:'
+
+# Authentication — disable for local dev; configure a real provider
+# (e.g. github, gitlab, google, oidc) before deploying.
+auth:
+  providers: {}
+
+# Software Catalog — where component entities are discovered.
+catalog:
+  locations:
+    - type: file
+      target: catalog-info.yaml
+      rules:
+        - allow: [Component, API, Resource, System]
+
+integrations:
+  github:
+    - host: github.com
+      # token: ${GITHUB_TOKEN}  # enable for GitHub org/repo catalog
+
+# Kubernetes plugin (optional) — requires a kubeconfig in-cluster or
+# a service account with read access to the target cluster.
+# kubernetes:
+#   serviceLocatorMethod:
+#     type: multiTenant
+#   clusterLocatorMethods:
+#     - type: config
+#       clusters:
+#         - url: https://kubernetes.default.svc
+#           name: local
+#           authProvider: serviceAccount
+
+# TechDocs — local filesystem for dev.
+techdocs:
+  builder: local
+  generator:
+    runIn: local

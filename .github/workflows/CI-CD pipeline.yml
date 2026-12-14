@@ -658,6 +658,62 @@ jobs:
             -n "${{ env.EKS_NAMESPACE }}" \
             --timeout=5m
 
+  deploy-flagger-canary:
+    name: Deploy via Flagger canary analysis
+    needs: [detect, build-and-push-ecr, deploy-to-eks]
+    if: |
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy == true)) &&
+      vars.ENABLE_AWS_DEPLOY == 'true' &&
+      vars.ENABLE_FLAGGER == 'true' &&
+      needs.detect.outputs.has_docker == 'true' &&
+      needs.build-and-push-ecr.result == 'success' &&
+      needs.deploy-to-eks.result == 'success'
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_EKS_ROLE_ARN || 'arn:aws:iam::123456789012:role/github-actions-eks-deploy-role' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region "${{ env.AWS_REGION }}" \
+            --name "${{ env.EKS_CLUSTER_NAME }}"
+
+      - name: Apply Flagger canary manifests
+        run: |
+          kubectl apply -n "${{ env.EKS_NAMESPACE }}" \
+            -f k8s/addons/flagger/canary.yaml
+
+      # Flagger watches the target Deployment: updating the image starts
+      # the canary analysis (metric checks + traffic shifting) defined in
+      # AnalysisTemplate. Promotion is automatic on success, rollback on
+      # failure — do NOT run kubectl rollout status here.
+      - name: Trigger canary deployment
+        env:
+          IMAGE_URI: ${{ needs.build-and-push-ecr.outputs.image_uri }}
+        run: |
+          kubectl set image "deployment/${{ env.EKS_DEPLOYMENT }}" \
+            "${{ env.CONTAINER_NAME }}=$IMAGE_URI" \
+            -n "${{ env.EKS_NAMESPACE }}"
+
+          echo "Flagger canary analysis started — monitor progress with:"
+          echo "  kubectl get canary ${{ env.EKS_DEPLOYMENT }} \\"
+          echo "    -n ${{ env.EKS_NAMESPACE }} -w"
+
   deploy-to-ec2:
     name: Deploy Node.js app to EC2 (standalone)
     needs: [detect, build]
@@ -1077,6 +1133,7 @@ jobs:
       - ci-gate
       - build-and-push-ecr
       - deploy-to-eks
+      - deploy-flagger-canary
       - deploy-container-to-ecs
       - deploy-jar-to-ec2
       - deploy-to-ec2
@@ -1114,6 +1171,7 @@ jobs:
             - ci-gate: ${{ needs.ci-gate.result }}
             - build-and-push-ecr: ${{ needs.build-and-push-ecr.result }}
             - deploy-to-eks: ${{ needs.deploy-to-eks.result }}
+            - deploy-flagger-canary: ${{ needs.deploy-flagger-canary.result }}
             - deploy-container-to-ecs: ${{ needs.deploy-container-to-ecs.result }}
             - deploy-jar-to-ec2: ${{ needs.deploy-jar-to-ec2.result }}
             - deploy-to-ec2: ${{ needs.deploy-to-ec2.result }}

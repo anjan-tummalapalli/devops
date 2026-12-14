@@ -1,0 +1,28 @@
+# OpenCost Helm values — Kubernetes cost allocation & visibility.
+#
+# Install:
+#   helm repo add opencost https://opencost.github.io/opencost-helm-chart
+#   helm install opencost opencost/opencost -n opencost --create-namespace \
+#     -f k8s/addons/opencost/values.yaml
+#
+# UI: http://localhost:9090 (port-forward svc/opencost 9090:9090)
+# Requires a Prometheus datasource — works with the local stack
+# (monitoring/prometheus.yml) or any in-cluster Prometheus.
+
+opencost:
+  prometheus:
+    internal:
+      # Use an external Prometheus instead of the chart's embedded one.
+      url: "http://prometheus.monitoring:9090"
+      port: "9090"
+  ui:
+    enabled: true
+  service:
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

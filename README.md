@@ -8,13 +8,14 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 .
 ├── .github/
 │   ├── CODEOWNERS                  # Default code owners for reviews
+│   ├── renovate.yml                 # Scheduled Renovate dependency updates
 │   ├── labeler.yml                 # Path-based PR labels
-│   ├── dependabot.yml
 │   ├── pull_request_template.md    # PR template
 │   ├── ISSUE_TEMPLATE/             # Bug report, feature request, config
 │   └── workflows/
-│       ├── CI-CD pipeline.yml       # Main polyglot CI/CD + ECR/EKS/ECS/EC2/GHCR + email alerts
-│       ├── security-scan.yml        # Hadolint, Trivy, Gitleaks, TFLint, Checkov
+│       ├── CI-CD pipeline.yml       # Main polyglot CI/CD + ECR/EKS/ECS/EC2/GHCR + canary + email alerts
+│       ├── security-scan.yml        # Hadolint, Trivy, Gitleaks, dep-review, TFLint, Checkov
+│       ├── renovate.yml             # Weekly Renovate dependency update PRs
 │       ├── stale.yml                # Auto-close inactive issues/PRs
 │       └── label.yml                # Applies path-based labels to PRs
 ├── .pre-commit-config.yaml
@@ -55,9 +56,13 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
 │       └── requirements.txt       # Python deps (pyyaml, boto3, ruamel)
+├── renovate.json                   # Renovate config (grouped updates per ecosystem)
+├── backstage/                      # Backstage developer portal config + catalog
+│   ├── app-config.yaml             #   portal config (auth, catalog, techdocs)
+│   └── catalog-info.yaml           #   Software Catalog entities (Component + API)
 ├── k8s/                           # Production EKS manifests + skaffold.yaml
 │   │                               #   (RBAC, Config, Deploy, Service, Ingress, HPA/PDB, NetPol)
-│   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero
+│   └── addons/                    # cert-manager, external-dns, KEDA, Flagger, Istio, Velero, OpenCost
 ├── helm/my-app/                     # Helm chart (Chart.yaml, values.yaml)
 ├── gitops/argocd-application.yaml   # Argo CD GitOps Application
 ├── policies/                        # Kyverno ClusterPolicy & External Secrets Operator
@@ -113,7 +118,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 4. **`build-and-push-ecr`**: When `Dockerfile` is present and builds succeed (and the run is a `main` push or manual dispatch with `deploy=true`), authenticates to AWS via OIDC, logs in to Amazon ECR, and pushes images tagged with `${{ github.sha }}` and `latest`.
 5. **`publish-github-packages`**: Builds and pushes the same image to GHCR (`ghcr.io/<owner>/<repo>`) with `sha`, branch, and `latest` tags using the built-in `GITHUB_TOKEN` (`packages: write`).
 6. **`deploy-to-eks`**: Updates `kubeconfig` for the target EKS cluster, applies manifests from `k8s/` or `manifests/` if present, updates the deployment container image, and waits for `kubectl rollout status`.
-7. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS, supports `maven`/`gradle`/`docker`/`python`/`nodejs`/`rust` app types), `deploy-jar-to-ec2` (S3 + AWS SSM), `deploy-to-ec2` (standalone Node.js on EC2 via S3 + systemd, no containers), and `deploy-rust-to-ec2` (standalone Rust binary on EC2 via S3 + systemd) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml). All AWS deploy jobs require `ENABLE_AWS_DEPLOY=true` and only run on `main` pushes or manual dispatch with `deploy=true`.
+7. **Additional Deploy Jobs**: `deploy-container-to-ecs` (ECS, supports `maven`/`gradle`/`docker`/`python`/`nodejs`/`rust` app types), `deploy-jar-to-ec2` (S3 + AWS SSM), `deploy-to-ec2` (standalone Node.js on EC2 via S3 + systemd, no containers), `deploy-rust-to-ec2` (standalone Rust binary on EC2 via S3 + systemd), and `deploy-flagger-canary` (Flagger canary analysis — applies `k8s/addons/flagger/` and triggers metric-based traffic shifting; requires `ENABLE_FLAGGER=true` on top of the standard AWS deploy gates) are also available in [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml). All AWS deploy jobs require `ENABLE_AWS_DEPLOY=true` and only run on `main` pushes or manual dispatch with `deploy=true`.
 8. **`ci-gate`**: Aggregates `detect`/`build`/`unsupported` results and fails if any job failed (skipped is allowed for stacks not present).
 9. **`notify-failure`**: Runs whenever any build or deployment job fails (`always() && contains(needs.*.result, 'failure')`, gated by `ENABLE_EMAIL_ALERTS=true`) and sends an email alert via SMTP with the branch, commit, run link, and per-job status breakdown.
 
@@ -135,9 +140,10 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Prometheus, Alertmanager, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/alertmanager.yml`](monitoring/alertmanager.yml), [`monitoring/loki-config.yaml`](monitoring/loki-config.yaml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping, alert rules routed through Alertmanager (severity-based receivers with commented PagerDuty/Slack/SMTP examples), Grafana datasources (Prometheus + Loki), Loki log store with 30-day retention, OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder; Splunk Cloud HEC option documented) |
 | **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vuln/misconfig/secret), Gitleaks (secret scanning), `dependency-review-action` (blocks PRs adding high/critical vulns), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
-| **Dependabot** | [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly automated dependency update PRs for GitHub Actions, Docker (`/docker`), Terraform (`/opentofu/terraform`), and Python (`/scripts/python`) |
+| **Renovate** | [`renovate.json`](renovate.json), [`.github/workflows/renovate.yml`](.github/workflows/renovate.yml) | Weekly scheduled dependency updates with per-ecosystem grouping (Actions, Docker, Terraform, Python) and SHA pinning for Actions; replaces Dependabot — set `RENOVATE_TOKEN` secret for full CI on Renovate PRs |
+| **Backstage (IDP)** | [`backstage/app-config.yaml`](backstage/app-config.yaml), [`backstage/catalog-info.yaml`](backstage/catalog-info.yaml) | Developer portal config (auth/catalog/techdocs stubs) + Software Catalog entities describing this repo's Component and API |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
-| **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values) |
+| **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates, wired to `deploy-flagger-canary` CI job), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values), OpenCost (cost allocation Helm values) |
 | **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`config/.env.example`](config/.env.example), [`.envrc`](.envrc), [`k8s/skaffold.yaml`](k8s/skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
 | **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts) section |
 | **IaC Extras** | [`opentofu/atlantis.yaml`](opentofu/atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `opentofu/terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
@@ -359,9 +365,10 @@ Update the top-level `env:` block in [`.github/workflows/CI-CD pipeline.yml`](.g
 
 - **`env` variables**: `AWS_REGION`, `ECR_REPOSITORY`, `EKS_CLUSTER_NAME`, `EKS_NAMESPACE`, `EKS_DEPLOYMENT`, `CONTAINER_NAME`, `ECS_TASK_DEFINITION`, `ECS_SERVICE`, `ECS_CLUSTER`, `S3_DEPLOY_BUCKET`, `EC2_INSTANCE_ID`, `EC2_APP_DIR`, `EC2_SERVICE_NAME`, `EC2_APP_PORT`
 - **Repository secrets (AWS OIDC)**: `AWS_ECR_ROLE_ARN`, `AWS_EKS_ROLE_ARN`, `AWS_EC2_ROLE_ARN`
-- **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, `deploy-rust-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
+- **GitHub Environments**: All deploy jobs (`deploy-to-eks`, `deploy-flagger-canary`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, `deploy-rust-to-ec2`) run under the `development` environment — update the `environment:` key in the workflow or create matching GitHub environments with environment-scoped secrets/approval rules as needed
 - **Repository variables (feature flags)**: AWS deploy jobs and email alerts are gated behind variables so CI passes before AWS/SMTP is provisioned:
-  - `ENABLE_AWS_DEPLOY`: set to `true` to enable `build-and-push-ecr`, `deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, and `deploy-rust-to-ec2`
+  - `ENABLE_AWS_DEPLOY`: set to `true` to enable `build-and-push-ecr`, `deploy-to-eks`, `deploy-container-to-ecs`, `deploy-jar-to-ec2`, `deploy-to-ec2`, `deploy-rust-to-ec2`, and `deploy-flagger-canary`
+  - `ENABLE_FLAGGER`: set to `true` (with `ENABLE_AWS_DEPLOY`) to enable the Flagger canary deploy job — requires Flagger + a service mesh installed on EKS
   - `ENABLE_EMAIL_ALERTS`: set to `true` to enable the `notify-failure` SMTP email job (requires the SMTP secrets below)
 - **Repository secrets (Email alerts)**: `SMTP_SERVER`, `SMTP_PORT` (defaults to `587`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `ALERT_EMAIL_TO`
 - **Repository secrets (SonarCloud)**: `SONARCLOUD_TOKEN`

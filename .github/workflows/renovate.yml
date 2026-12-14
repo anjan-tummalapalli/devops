@@ -1,0 +1,21 @@
+name: Renovate
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # every Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    steps:
+      # NOTE: GITHUB_TOKEN works out of the box, but PRs it creates do not
+      # trigger other workflows. For full CI on Renovate PRs, create a
+      # GitHub App or PAT and store it as the RENOVATE_TOKEN secret.
+      - uses: renovatebot/github-action@v48
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN || secrets.GITHUB_TOKEN }}
