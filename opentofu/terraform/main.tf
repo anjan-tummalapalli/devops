@@ -1,10 +1,10 @@
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.11.0"
 
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.75"
     }
   }
 }
@@ -26,7 +26,7 @@ data "aws_ami" "al2023" {
 # 1. Amazon ECR Module
 module "ecr" {
   source  = "terraform-aws-modules/ecr/aws"
-  version = "~> 2.0"
+  version = "~> 3.2"
 
   repository_name                 = var.ecr_repository_name
   repository_image_tag_mutability = "IMMUTABLE"
@@ -79,16 +79,15 @@ module "vpc" {
 # 3. Amazon EKS Module
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "~> 20.0"
+  version = "~> 21.0"
 
-  cluster_name    = var.cluster_name
-  cluster_version = var.cluster_version
+  name             = var.cluster_name
+  kubernetes_version = var.cluster_version
 
   vpc_id     = module.vpc.vpc_id
   subnet_ids = module.vpc.private_subnets
   # Private-only API endpoint; reach the cluster via VPN/bastion or
-  # enable public access with cluster_endpoint_public_access_cidrs
-  cluster_endpoint_public_access = false
+  # enable public access with endpoint_public_access_cidrs
 
   eks_managed_node_groups = {
     default = {
@@ -169,7 +168,7 @@ resource "aws_security_group" "ec2_app" {
 
 module "ec2_app" {
   source  = "terraform-aws-modules/ec2-instance/aws"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   name                   = var.ec2_name
   ami                    = data.aws_ami.al2023.id
@@ -184,11 +183,9 @@ module "ec2_app" {
     AmazonS3ReadOnlyAccess       = "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
   }
 
-  root_block_device = [
-    {
-      volume_type = "gp3"
-      volume_size = 20
-      encrypted   = true
-    }
-  ]
+  root_block_device = {
+    type      = "gp3"
+    size      = 20
+    encrypted = true
+  }
 }

@@ -8,7 +8,7 @@ module "acm_certificate" {
   count = var.enable_acm_certificate ? 1 : 0
 
   source  = "terraform-aws-modules/acm/aws"
-  version = "~> 5.0"
+  version = "~> 6.3"
 
   domain_name       = var.domain_name
   zone_id           = var.enable_route53 ? module.route53_zone[0].route53_zone_zone_id[var.hosted_zone_name] : null
@@ -55,7 +55,7 @@ module "app_secret" {
   count = var.enable_secrets_manager ? 1 : 0
 
   source  = "terraform-aws-modules/secrets-manager/aws"
-  version = "~> 1.0"
+  version = "~> 2.2"
 
   name        = var.app_secret_name
   description = "Application secrets for ${var.app_secret_name}"
@@ -197,7 +197,7 @@ module "rds" {
   count = var.enable_rds ? 1 : 0
 
   source  = "terraform-aws-modules/rds/aws"
-  version = "~> 6.0"
+  version = "~> 7.2"
 
   identifier = "${var.cluster_name}-db"
 
@@ -213,8 +213,9 @@ module "rds" {
 
   db_name  = var.db_name
   username = var.db_username
-  password = var.db_password
-  port     = 5432
+  manage_master_user_password = false
+  password_wo                = var.db_password
+  port                       = 5432
 
   vpc_security_group_ids = [aws_security_group.ec2_app.id]
   subnet_ids             = module.vpc.private_subnets
