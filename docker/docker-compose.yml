@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: my-app-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -39,7 +39,7 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.17.0
     container_name: my-app-prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -49,7 +49,7 @@ services:
     restart: unless-stopped
 
   loki:
-    image: grafana/loki:3.1.0
+    image: grafana/loki:3.7.11
     container_name: my-app-loki
     command: ["-config.file=/etc/loki/loki-config.yaml"]
     ports:
@@ -60,7 +60,7 @@ services:
     restart: unless-stopped
 
   alertmanager:
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.35.1
     container_name: my-app-alertmanager
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
@@ -73,7 +73,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:13.3.3
     container_name: my-app-grafana
     ports:
       - "127.0.0.1:3000:3000"
@@ -89,7 +89,7 @@ services:
     restart: unless-stopped
 
   splunk:
-    image: splunk/splunk:9.2.1
+    image: splunk/splunk:9.4.18
     container_name: my-app-splunk
     environment:
       SPLUNK_START_ARGS: --accept-license --answer-yes --no-prompt
@@ -105,7 +105,7 @@ services:
     restart: unless-stopped
 
   splunk-uf:
-    image: splunk/universalforwarder:10.2.1
+    image: splunk/universalforwarder:10.6.2.5
     container_name: my-app-splunk-uf
     environment:
       SPLUNK_START_ARGS: --accept-license --answer-yes
@@ -119,7 +119,7 @@ services:
     restart: unless-stopped
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.108.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     container_name: my-app-otel
     command: ["--config=/etc/otel-collector-config.yaml"]
     volumes:

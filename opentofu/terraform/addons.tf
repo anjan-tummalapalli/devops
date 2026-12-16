@@ -11,43 +11,31 @@ module "acm_certificate" {
   version = "~> 6.3"
 
   domain_name       = var.domain_name
-  zone_id           = var.enable_route53 ? module.route53_zone[0].route53_zone_zone_id[var.hosted_zone_name] : null
+  zone_id           = var.enable_route53 ? module.route53_zone[0].id : null
   validation_method = "DNS"
 }
 
-# Route53 public hosted zone + ALB alias record
+# Route53 public hosted zone + optional ALB alias record
 module "route53_zone" {
   count = var.enable_route53 ? 1 : 0
 
-  source  = "terraform-aws-modules/route53/aws//modules/zones"
-  version = "~> 5.0"
+  source  = "terraform-aws-modules/route53/aws"
+  version = "~> 6.0"
 
-  zones = {
-    (var.hosted_zone_name) = {
-      name    = var.hosted_zone_name
-      comment = "Managed by Terraform"
+  name    = var.hosted_zone_name
+  comment = "Managed by Terraform"
+
+  records = var.enable_alb ? {
+    app = {
+      full_name = var.domain_name
+      type      = "A"
+      alias = {
+        name                   = module.alb[0].dns_name
+        zone_id                = module.alb[0].zone_id
+        evaluate_target_health = true
+      }
     }
-  }
-}
-
-# Alias A record for the ALB (created only when both addons are enabled)
-module "route53_records" {
-  count = var.enable_route53 && var.enable_alb ? 1 : 0
-
-  source  = "terraform-aws-modules/route53/aws//modules/records"
-  version = "~> 5.0"
-
-  zone_name = var.hosted_zone_name
-
-  records = [{
-    name = var.domain_name
-    type = "A"
-    alias = {
-      name                   = module.alb[0].dns_name
-      zone_id                = module.alb[0].zone_id
-      evaluate_target_health = true
-    }
-  }]
+  } : {}
 }
 
 # Application secrets (DATABASE_URL, API keys, etc.)
@@ -98,7 +86,7 @@ module "cloudwatch_ec2_cpu_alarm" {
   count = var.enable_cloudwatch_alarms ? 1 : 0
 
   source  = "terraform-aws-modules/cloudwatch/aws//modules/metric-alarm"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   alarm_name          = "${var.cluster_name}-ec2-cpu-high"
   comparison_operator = "GreaterThanThreshold"
@@ -121,7 +109,7 @@ module "cloudwatch_alb_5xx_alarm" {
   count = var.enable_cloudwatch_alarms && var.enable_alb ? 1 : 0
 
   source  = "terraform-aws-modules/cloudwatch/aws//modules/metric-alarm"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   alarm_name          = "${var.cluster_name}-alb-5xx"
   comparison_operator = "GreaterThanThreshold"
@@ -144,7 +132,7 @@ module "alb" {
   count = var.enable_alb ? 1 : 0
 
   source  = "terraform-aws-modules/alb/aws"
-  version = "~> 9.0"
+  version = "~> 10.0"
 
   name               = "${var.cluster_name}-alb"
   load_balancer_type = "application"
@@ -211,11 +199,11 @@ module "rds" {
   max_allocated_storage = 100
   storage_encrypted     = true
 
-  db_name  = var.db_name
-  username = var.db_username
+  db_name                     = var.db_name
+  username                    = var.db_username
   manage_master_user_password = false
-  password_wo                = var.db_password
-  port                       = 5432
+  password_wo                 = var.db_password
+  port                        = 5432
 
   vpc_security_group_ids = [aws_security_group.ec2_app.id]
   subnet_ids             = module.vpc.private_subnets
@@ -303,7 +291,7 @@ module "sns_topic" {
   count = var.enable_sns ? 1 : 0
 
   source  = "terraform-aws-modules/sns/aws"
-  version = "~> 6.0"
+  version = "~> 7.0"
 
   name         = "${var.cluster_name}-alerts"
   display_name = "${var.cluster_name} application alerts"
@@ -314,7 +302,7 @@ module "sqs_queue" {
   count = var.enable_sqs ? 1 : 0
 
   source  = "terraform-aws-modules/sqs/aws"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   name = var.sqs_queue_name != "" ? var.sqs_queue_name : "${var.cluster_name}-queue"
 
@@ -333,7 +321,7 @@ module "dynamodb_table" {
   count = var.enable_dynamodb ? 1 : 0
 
   source  = "terraform-aws-modules/dynamodb-table/aws"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   name         = var.dynamodb_table_name != "" ? var.dynamodb_table_name : "${var.cluster_name}-table"
   billing_mode = "PAY_PER_REQUEST"
@@ -379,7 +367,7 @@ module "lambda_function" {
   count = var.enable_lambda ? 1 : 0
 
   source  = "terraform-aws-modules/lambda/aws"
-  version = "~> 7.0"
+  version = "~> 8.0"
 
   function_name = var.lambda_function_name != "" ? var.lambda_function_name : "${var.cluster_name}-fn"
   runtime       = var.lambda_runtime
@@ -398,7 +386,7 @@ module "efs" {
   count = var.enable_efs ? 1 : 0
 
   source  = "terraform-aws-modules/efs/aws"
-  version = "~> 1.0"
+  version = "~> 2.0"
 
   name             = "${var.cluster_name}-efs"
   performance_mode = "generalPurpose"
@@ -416,12 +404,22 @@ module "efs" {
 module "app_iam_role" {
   count = var.enable_app_iam_role ? 1 : 0
 
-  source  = "terraform-aws-modules/iam/aws//modules/iam-assumable-role"
-  version = "~> 5.0"
+  source  = "terraform-aws-modules/iam/aws//modules/iam-role"
+  version = "~> 6.0"
 
-  role_name               = "${var.cluster_name}-app-role"
-  trusted_role_services   = ["ec2.amazonaws.com"]
-  custom_role_policy_arns = var.app_role_policy_arns
+  name = "${var.cluster_name}-app-role"
+
+  trust_policy_permissions = {
+    ec2 = {
+      actions = ["sts:AssumeRole"]
+      principals = [{
+        type        = "Service"
+        identifiers = ["ec2.amazonaws.com"]
+      }]
+    }
+  }
+
+  policies = { for idx, arn in var.app_role_policy_arns : "policy-${idx}" => arn }
 }
 
 # SSM Parameter Store entry for shared app config
@@ -429,7 +427,7 @@ module "ssm_parameter" {
   count = var.enable_ssm_parameter ? 1 : 0
 
   source  = "terraform-aws-modules/ssm-parameter/aws"
-  version = "~> 1.0"
+  version = "~> 2.0"
 
   name  = "/${var.cluster_name}/app/config"
   type  = "String"
@@ -441,7 +439,7 @@ module "app_log_group" {
   count = var.enable_log_group ? 1 : 0
 
   source  = "terraform-aws-modules/cloudwatch/aws//modules/log-group"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   name              = "/${var.cluster_name}/app"
   retention_in_days = var.log_retention_days

@@ -32,7 +32,7 @@ output "acm_certificate_arn" {
 
 output "route53_nameservers" {
   description = "Route53 hosted zone name servers (when enable_route53)"
-  value       = try(module.route53_zone[0].route53_zone_name_servers[var.hosted_zone_name], null)
+  value       = try(module.route53_zone[0].name_servers, null)
 }
 
 output "app_secret_arn" {
@@ -92,7 +92,7 @@ output "efs_dns_name" {
 
 output "app_iam_role_arn" {
   description = "Application IAM role ARN (when enable_app_iam_role)"
-  value       = try(module.app_iam_role[0].iam_role_arn, null)
+  value       = try(module.app_iam_role[0].arn, null)
 }
 
 output "ssm_parameter_arn" {

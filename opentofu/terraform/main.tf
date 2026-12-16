@@ -54,7 +54,7 @@ module "ecr" {
 # 2. VPC Module
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.0"
+  version = "~> 6.0"
 
   name = "${var.cluster_name}-vpc"
   cidr = var.vpc_cidr
@@ -81,7 +81,7 @@ module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "~> 21.0"
 
-  name             = var.cluster_name
+  name               = var.cluster_name
   kubernetes_version = var.cluster_version
 
   vpc_id     = module.vpc.vpc_id
@@ -102,7 +102,7 @@ module "eks" {
 # 4. Amazon S3 Module (Deployment Artifacts Bucket)
 module "s3_deploy_bucket" {
   source  = "terraform-aws-modules/s3-bucket/aws"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   bucket = var.s3_bucket_name
 
