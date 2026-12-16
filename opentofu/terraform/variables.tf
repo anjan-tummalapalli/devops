@@ -150,7 +150,7 @@ variable "enable_cloudwatch_alarms" {
 }
 
 variable "alarm_sns_topic_arn" {
-  description = "SNS topic ARN for CloudWatch alarm actions (empty = no actions)"
+  description = "SNS topic ARN for CloudWatch alarm actions (empty disables)"
   type        = string
   default     = ""
 }
@@ -269,14 +269,14 @@ variable "elasticache_engine_version" {
 }
 
 variable "elasticache_auth_token" {
-  description = "Auth token for ElastiCache (required when transit encryption is on)"
+  description = "ElastiCache auth token (required with transit encryption)"
   type        = string
   sensitive   = true
   default     = null
 }
 
 variable "enable_lambda" {
-  description = "Create a Lambda function (package must be provided via lambda_s3_package)"
+  description = "Create a Lambda function; package via lambda_s3_package"
   type        = bool
   default     = false
 }
@@ -300,7 +300,7 @@ variable "lambda_handler" {
 }
 
 variable "lambda_s3_package" {
-  description = "Existing Lambda deployment package in S3: { bucket, key, version? }"
+  description = "Existing Lambda package in S3: { bucket, key, version? }"
   type        = map(string)
   default     = {}
 }

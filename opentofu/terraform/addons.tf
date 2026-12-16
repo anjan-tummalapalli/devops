@@ -53,7 +53,7 @@ module "app_secret" {
   })
 }
 
-# CloudWatch dashboard (native resource — the module has no dashboard submodule)
+# CloudWatch dashboard (native resource — module has no dashboard submodule)
 resource "aws_cloudwatch_dashboard" "app" {
   count = var.enable_cloudwatch_alarms ? 1 : 0
 
@@ -180,7 +180,7 @@ module "alb" {
   }
 }
 
-# RDS PostgreSQL instance (optional — app currently uses docker-compose locally)
+# RDS PostgreSQL instance (optional — app uses compose postgres locally)
 module "rds" {
   count = var.enable_rds ? 1 : 0
 
@@ -304,7 +304,9 @@ module "sqs_queue" {
   source  = "terraform-aws-modules/sqs/aws"
   version = "~> 5.0"
 
-  name = var.sqs_queue_name != "" ? var.sqs_queue_name : "${var.cluster_name}-queue"
+  name = var.sqs_queue_name != "" ? var.sqs_queue_name : (
+    "${var.cluster_name}-queue"
+  )
 
   visibility_timeout_seconds = 30
   message_retention_seconds  = 345600 # 4 days
@@ -323,7 +325,9 @@ module "dynamodb_table" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
   version = "~> 5.0"
 
-  name         = var.dynamodb_table_name != "" ? var.dynamodb_table_name : "${var.cluster_name}-table"
+  name = var.dynamodb_table_name != "" ? var.dynamodb_table_name : (
+    "${var.cluster_name}-table"
+  )
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = var.dynamodb_hash_key
 
@@ -369,14 +373,18 @@ module "lambda_function" {
   source  = "terraform-aws-modules/lambda/aws"
   version = "~> 8.0"
 
-  function_name = var.lambda_function_name != "" ? var.lambda_function_name : "${var.cluster_name}-fn"
-  runtime       = var.lambda_runtime
-  handler       = var.lambda_handler
-  timeout       = 30
-  memory_size   = 256
+  function_name = var.lambda_function_name != "" ? var.lambda_function_name : (
+    "${var.cluster_name}-fn"
+  )
+  runtime     = var.lambda_runtime
+  handler     = var.lambda_handler
+  timeout     = 30
+  memory_size = 256
 
-  s3_existing_package = length(var.lambda_s3_package) > 0 ? var.lambda_s3_package : null
-  store_on_s3         = false
+  s3_existing_package = length(var.lambda_s3_package) > 0 ? (
+    var.lambda_s3_package
+  ) : null
+  store_on_s3 = false
 
   environment_variables = var.lambda_environment_variables
 }
@@ -419,7 +427,10 @@ module "app_iam_role" {
     }
   }
 
-  policies = { for idx, arn in var.app_role_policy_arns : "policy-${idx}" => arn }
+  policies = {
+    for idx, arn in var.app_role_policy_arns :
+    "policy-${idx}" => arn
+  }
 }
 
 # SSM Parameter Store entry for shared app config

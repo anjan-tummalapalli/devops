@@ -77,7 +77,10 @@ output "dynamodb_table_arn" {
 
 output "elasticache_primary_endpoint" {
   description = "ElastiCache primary endpoint (when enable_elasticache)"
-  value       = try(module.elasticache[0].replication_group_primary_endpoint_address, null)
+  value = try(
+    module.elasticache[0].replication_group_primary_endpoint_address,
+    null
+  )
 }
 
 output "lambda_function_arn" {
