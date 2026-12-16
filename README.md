@@ -55,7 +55,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── aws_cost_optimizer.py  # cost findings + CE rightsizing (boto3)
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
-│       └── requirements.txt       # Python deps (pyyaml, boto3, ruamel)
+│       └── requirements.txt       # Python deps (pyyaml>=6.0.4, boto3/botocore>=1.44.23, ruamel.yaml>=0.19.1)
 ├── renovate.json                   # Renovate config (grouped updates per ecosystem)
 ├── backstage/                      # Backstage developer portal config + catalog
 │   ├── app-config.yaml             #   portal config (auth, catalog, techdocs)
@@ -88,6 +88,12 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 - **Supports All Active Build Types**: Automatically detects and builds Java (Maven & Gradle, with `mvnw`/`gradlew` wrapper support and dependency caching), Rust (`Cargo.toml` with `cargo` + `rust-cache`), .NET / Windows (`*.sln`, `*.csproj`, `*.fsproj`, `*.vbproj`), Windows native C/C++ (MSBuild `*.vcxproj`), Node.js (`npm`, `yarn`, `pnpm`), Python (incl. `Pipfile`/`requirements-dev.txt`), Go, and Docker.
 - **Container & Kubernetes Delivery**: Builds Docker images, pushes to Amazon ECR, and rolls out updates to Amazon EKS (with ECS and EC2 deployment jobs also included).
 - **Failure Email Alerts**: Automatically sends an SMTP email notification (`notify-failure`) with run details and per-job statuses if any build or deployment job fails.
+
+## Recent Updates
+
+- **AWS provider 6.x upgrade (Dec 2026)**: `hashicorp/aws` bumped `~> 5.0` → `~> 6.75`; modules refreshed to provider-6-compatible majors — EKS `~> 21.0` (renamed `name`/`kubernetes_version`/`endpoint_public_access` args), EC2 instance `~> 6.0` (`root_block_device` is now an object), ECR `~> 3.2`, ACM `~> 6.3`, Secrets Manager `~> 2.2`, RDS `~> 7.2` (`password` → write-only `password_wo`). Terraform `>= 1.11` required; Atlantis pinned to `v1.14.9`.
+- **Python dependency floors**: `pyyaml>=6.0.4`, `boto3`/`botocore>=1.44.23`, `ruamel.yaml>=0.19.1` in [`scripts/python/requirements.txt`](scripts/python/requirements.txt).
+- **Container base image**: `alpine:3.20` → `alpine:3.25` in [`docker/app.Dockerfile`](docker/app.Dockerfile) (3.20 is EOL).
 
 ## Supported Stacks
 
@@ -129,11 +135,11 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | Tool | Files | Purpose & Configuration |
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts. Least-privilege `GITHUB_TOKEN`: `contents: read` workflow-wide, `id-token: write` only on AWS deploy jobs, `packages: write` only on the GHCR publish job |
-| **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build exposing port `8080` with `/healthz` `HEALTHCHECK` |
+| **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build on `alpine:3.25`, exposing port `8080` with `/healthz` `HEALTHCHECK` |
 | **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 16, Prometheus + Alertmanager, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder. Internal service ports bind to `127.0.0.1`; credentials are env-overridable |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
-| **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr`), Amazon EKS (`terraform-aws-modules/eks`), Amazon S3 (`terraform-aws-modules/s3-bucket`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance`), plus opt-in ACM/Route53/Secrets Manager/ALB/CloudWatch/RDS/Backup/SNS/SQS/DynamoDB/ElastiCache/Lambda/EFS/IAM/SSM addons |
+| **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr ~> 3.2`), Amazon EKS (`terraform-aws-modules/eks ~> 21.0`), Amazon S3 (`terraform-aws-modules/s3-bucket`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance ~> 6.0`) on `hashicorp/aws ~> 6.75` (Terraform `>= 1.11`), plus opt-in ACM (`~> 6.3`)/Route53/Secrets Manager (`~> 2.2`)/ALB/CloudWatch/RDS (`~> 7.2`)/Backup/SNS/SQS/DynamoDB/ElastiCache/Lambda/EFS/IAM/SSM addons |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
@@ -269,22 +275,22 @@ AWS infrastructure is provisioned using official Terraform AWS modules in [`open
 
 | Module | Source | Resources & Purpose |
 | --- | --- | --- |
-| `ecr` | `terraform-aws-modules/ecr/aws` (`~> 2.0`) | Amazon ECR repository with `IMMUTABLE` tags, `scan_on_push`, AES256 encryption, and 20-image lifecycle cleanup |
+| `ecr` | `terraform-aws-modules/ecr/aws` (`~> 3.2`) | Amazon ECR repository with `IMMUTABLE` tags, `scan_on_push`, AES256 encryption, and 20-image lifecycle cleanup |
 | `vpc` | `terraform-aws-modules/vpc/aws` (`~> 5.0`) | Multi-AZ VPC with public/private subnets and NAT gateway for EKS and EC2 |
-| `eks` | `terraform-aws-modules/eks/aws` (`~> 20.0`) | Amazon EKS cluster (`v1.30`) with managed node group (`t3.medium`, 2–5 nodes); API endpoint is **private-only** (`cluster_endpoint_public_access = false`) — reach it via VPN/bastion or re-enable public access with `cluster_endpoint_public_access_cidrs` |
+| `eks` | `terraform-aws-modules/eks/aws` (`~> 21.0`) | Amazon EKS cluster (`v1.30`) with managed node group (`t3.medium`, 2–5 nodes); API endpoint is **private-only** (`endpoint_public_access = false`, the default) — reach it via VPN/bastion or re-enable public access with `endpoint_public_access_cidrs` |
 | `s3_deploy_bucket` | `terraform-aws-modules/s3-bucket/aws` (`~> 4.0`) | Versioned, AES256-encrypted, private S3 bucket for JAR/artifact uploads (`S3_DEPLOY_BUCKET`) |
-| `ec2_app` | `terraform-aws-modules/ec2-instance/aws` (`~> 5.0`) | Amazon Linux 2023 EC2 instance with encrypted `gp3` root volume, security group, and SSM + S3 IAM instance profile (`EC2_INSTANCE_ID`) |
+| `ec2_app` | `terraform-aws-modules/ec2-instance/aws` (`~> 6.0`) | Amazon Linux 2023 EC2 instance with encrypted `gp3` root volume, security group, and SSM + S3 IAM instance profile (`EC2_INSTANCE_ID`) |
 
 Optional addons live in [`opentofu/terraform/addons.tf`](opentofu/terraform/addons.tf), each gated behind an `enable_*` variable (all default `false`):
 
 | Module / Resource | Source | Purpose (enable flag) |
 | --- | --- | --- |
-| `acm_certificate` | `terraform-aws-modules/acm/aws` (`~> 5.0`) | ACM certificate + DNS validation (`enable_acm_certificate`, `domain_name`, `hosted_zone_name`) |
+| `acm_certificate` | `terraform-aws-modules/acm/aws` (`~> 6.3`) | ACM certificate + DNS validation (`enable_acm_certificate`, `domain_name`, `hosted_zone_name`) |
 | `route53_zone` / `route53_records` | `terraform-aws-modules/route53/aws//modules/{zones,records}` (`~> 5.0`) | Hosted zone + ALB alias A record (`enable_route53`) |
-| `app_secret` | `terraform-aws-modules/secrets-manager/aws` (`~> 1.0`) | Secrets Manager secret for `DATABASE_URL`/`API_KEY` (`enable_secrets_manager`) |
+| `app_secret` | `terraform-aws-modules/secrets-manager/aws` (`~> 2.2`) | Secrets Manager secret for `DATABASE_URL`/`API_KEY` (`enable_secrets_manager`) |
 | `alb` | `terraform-aws-modules/alb/aws` (`~> 9.0`) | Internet-facing ALB with HTTPS listener + target group → EC2 (`enable_alb`, `alb_ingress_cidr`); auto-wires the ACM cert when `enable_acm_certificate` is set |
 | `cloudwatch_ec2_cpu_alarm` / `cloudwatch_alb_5xx_alarm` | `terraform-aws-modules/cloudwatch/aws//modules/metric-alarm` (`~> 5.0`) + native `aws_cloudwatch_dashboard` | CPU >80% and ALB 5XX alarms with optional SNS actions + dashboard (`enable_cloudwatch_alarms`, `alarm_sns_topic_arn`) |
-| `rds` | `terraform-aws-modules/rds/aws` (`~> 6.0`) | PostgreSQL 16 instance in private subnets, encrypted storage (`enable_rds`, `db_instance_class`, `db_name`, `db_username`, `db_password`) |
+| `rds` | `terraform-aws-modules/rds/aws` (`~> 7.2`) | PostgreSQL 16 instance in private subnets, encrypted storage (`enable_rds`, `db_instance_class`, `db_name`, `db_username`, `db_password`); master password is write-only (`password_wo`) with `manage_master_user_password = false` so `db_password` stays authoritative |
 | AWS Backup | native `aws_backup_*` resources | Vault + daily plan (30-day retention) + IAM role for EC2/RDS (`enable_backup`, `backup_vault_name`) |
 | `sns_topic` | `terraform-aws-modules/sns/aws` (`~> 6.0`) | SNS topic for application alerts (`enable_sns`) |
 | `sqs_queue` | `terraform-aws-modules/sqs/aws` (`~> 4.0`) | SQS queue + DLQ (maxReceiveCount 5), long polling, SSE (`enable_sqs`, `sqs_queue_name`) |
@@ -296,7 +302,7 @@ Optional addons live in [`opentofu/terraform/addons.tf`](opentofu/terraform/addo
 | `ssm_parameter` | `terraform-aws-modules/ssm-parameter/aws` (`~> 1.0`) | SSM Parameter Store `/cluster/app/config` JSON entry (`enable_ssm_parameter`, `ssm_parameter_values`) |
 | `app_log_group` | `terraform-aws-modules/cloudwatch/aws//modules/log-group` (`~> 5.0`) | CloudWatch log group `/cluster/app` with configurable retention (`enable_log_group`, `log_retention_days`) |
 
-> **Note:** `terraform-aws-modules/wafv2` is intentionally not used — it requires AWS provider v6 while `terraform-aws-modules/eks` `~> 20.0` pins `< 6.0.0`. For WAF, use the community `umotif/aws-waf-webaclv2` module or native `aws_wafv2_*` resources.
+> **Note:** AWS provider `~> 6.75` is used throughout (`hashicorp/aws` in [`main.tf`](opentofu/terraform/main.tf)), so `terraform-aws-modules/wafv2` (which requires provider v6) is now compatible. For WAF, use `terraform-aws-modules/wafv2/aws` or native `aws_wafv2_*` resources. Terraform `>= 1.11.0` is required (write-only arguments); Atlantis runs `v1.14.9` per [`atlantis.yaml`](opentofu/atlantis.yaml).
 
 ### Usage & Outputs
 
