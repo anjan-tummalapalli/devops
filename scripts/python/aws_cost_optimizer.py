@@ -3,6 +3,8 @@
 
 Checks (all read-only):
   * EC2 instances with low CPU utilization (<5% avg over --days)
+  * Stopped EC2 instances (still bill EBS + any Elastic IPs)
+  * EKS clusters with low CPU utilization or oversized node groups
   * gp2 EBS volumes (gp3 is ~20% cheaper for same performance)
   * Unattached EBS volumes
   * Unassociated Elastic IPs (billed when unattached)
@@ -36,6 +38,8 @@ log = logging.getLogger("cost-opt")
 
 CHECKS = [
     "ec2-cpu",
+    "ec2-stopped",
+    "eks",
     "gp2",
     "ebs",
     "eip",
@@ -98,6 +102,103 @@ def check_ec2_cpu(session, days: int) -> list[dict]:
                     "recommendation": "Consider stopping or rightsizing",
                 }
             )
+    return findings
+
+
+def check_ec2_stopped(session) -> list[dict]:
+    """Flag stopped instances — compute stops billing but EBS/IPs don't."""
+    ec2 = session.client("ec2")
+    reservations = _safe(
+        lambda: ec2.describe_instances(
+            Filters=[
+                {"Name": "instance-state-name", "Values": ["stopped"]}
+            ]
+        ).get("Reservations", []),
+        [],
+    )
+    instances = [i for r in reservations for i in r.get("Instances", [])]
+    return [
+        {
+            "id": i["InstanceId"],
+            "type": i["InstanceType"],
+            "launch": str(i.get("LaunchTime", "?"))[:10],
+            "recommendation": (
+                "Stopped instances still bill EBS + EIPs — "
+                "snapshot and terminate if unused"
+            ),
+        }
+        for i in instances
+    ]
+
+
+def check_eks(session, days: int) -> list[dict]:
+    """Flag EKS clusters with low CPU or oversized node groups."""
+    eks = session.client("eks")
+    cw = session.client("cloudwatch")
+    clusters = _safe(lambda: eks.list_clusters().get("clusters", []), [])
+
+    end = dt.datetime.now(dt.timezone.utc)
+    start = end - dt.timedelta(days=days)
+    findings = []
+    for name in clusters:
+        detail = _safe(lambda n=name: eks.describe_cluster(name=n), {})
+        cluster = detail.get("cluster", {})
+        status = cluster.get("status", "?")
+        nodegroups = _safe(
+            lambda n=name: eks.list_nodegroups(clusterName=n).get(
+                "nodegroups", []
+            ),
+            [],
+        )
+        nodes = 0
+        for ng in nodegroups:
+            d = _safe(
+                lambda n=name, g=ng: eks.describe_nodegroup(
+                    clusterName=n, nodegroupName=g
+                ),
+                {},
+            )
+            spec = d.get("nodegroup", {}).get("scalingConfig", {})
+            nodes += spec.get("desiredSize", 0)
+
+        stats = _safe(
+            lambda n=name: cw.get_metric_statistics(
+                Namespace="AWS/EKS",
+                MetricName="cluster_cpu_utilization",
+                Dimensions=[{"Name": "ClusterName", "Value": n}],
+                StartTime=start,
+                EndTime=end,
+                Period=3600,
+                Statistics=["Average"],
+            ).get("Datapoints", []),
+            [],
+        )
+        avg = (
+            round(sum(s["Average"] for s in stats) / len(stats), 2)
+            if stats
+            else None
+        )
+
+        if status != "ACTIVE":
+            rec = "Cluster not ACTIVE — investigate or delete"
+        elif avg is not None and avg < CPU_THRESHOLD:
+            rec = (
+                f"Avg CPU {avg}% < {CPU_THRESHOLD}% with {nodes} "
+                "nodes — consider consolidating node groups or "
+                "enabling cluster autoscaler"
+            )
+        else:
+            continue
+        findings.append(
+            {
+                "id": name,
+                "status": status,
+                "version": cluster.get("version", "?"),
+                "nodes": nodes,
+                "avg_cpu_pct": avg if avg is not None else "no-data",
+                "recommendation": rec,
+            }
+        )
     return findings
 
 
@@ -360,6 +461,8 @@ def check_rightsizing(session) -> list[dict]:
 
 CHECK_FUNCS = {
     "ec2-cpu": lambda s, d, sd: check_ec2_cpu(s, d),
+    "ec2-stopped": lambda s, d, sd: check_ec2_stopped(s),
+    "eks": lambda s, d, sd: check_eks(s, d),
     "gp2": lambda s, d, sd: check_gp2(s),
     "ebs": lambda s, d, sd: check_ebs(s),
     "eip": lambda s, d, sd: check_eip(s),
