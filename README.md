@@ -52,6 +52,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── validate_manifests.py  # YAML/K8s manifest linter (pyyaml)
 │       ├── notify_failure.py      # SMTP failure alert (smtplib)
 │       ├── splunk_hec_shipper.py  # ship NDJSON logs to Splunk HEC
+│       ├── splunk_index_cleanup.py # audit/purge Splunk indexes (REST API)
 │       ├── aws_inventory.py       # multi-service AWS inventory (boto3)
 │       ├── cloudwatch_alarms.py   # CW alarm triage + SNS notify (boto3)
 │       ├── cw_logs_insights.py    # CloudWatch Logs Insights (boto3)
@@ -227,11 +228,12 @@ scripts/python/requirements.txt`).
 | `validate_manifests.py` | Lint every YAML file; checks K8s manifests have `apiVersion`/`kind`/`metadata.name` | `pathlib`, `pyyaml`, `argparse`, `logging` |
 | `notify_failure.py` | Send a CI/CD failure email via SMTP (local/cron use); reads `.env` for credentials | `smtplib`, `email.message`, `argparse`, `os` |
 | `splunk_hec_shipper.py` | Ship NDJSON logs to Splunk HEC with batching + exponential backoff retries | `urllib.request`, `json`, `pathlib`, `argparse` |
+| `splunk_index_cleanup.py` | Audit Splunk indexes (oversized, no retention, disabled, empty); `--older-than DAYS --apply` purges old events via `| delete` search, `--disable-pattern` disables indexes; dry-run default, `--fail-on-findings` for cron alerting | `urllib.request`, `ssl`, `json`, `base64`, `argparse` |
 | `aws_inventory.py` | Inventory EC2/ECS/EKS/Lambda/RDS/S3 resources; table or JSON output | `boto3`, `botocore`, `argparse`, `json` |
 | `cloudwatch_alarms.py` | List CW alarms by state; optionally publish firing alarms to SNS | `boto3` (paginators), `argparse`, `json` |
 | `cw_logs_insights.py` | Run CloudWatch Logs Insights queries, poll to completion, render table/JSON | `boto3`, `time`, `argparse` |
 | `ec2_ssm_run.py` | Execute shell commands/scripts on EC2 via SSM with polling (Python port of the deploy flow) | `boto3` SSM, `pathlib`, `argparse`, `time` |
-| `aws_cost_optimizer.py` | Cost-waste findings across 10 AWS services: low-CPU EC2, gp2 volumes, unattached EBS, unassociated EIPs, old snapshots, stopped/low-CPU RDS, zero-invocation Lambda, S3 incomplete multipart uploads, CloudWatch log groups without retention, CE rightsizing recommendations | `boto3` (EC2/RDS/Lambda/S3/Logs/CW/CE), `datetime`, `argparse`, `json` |
+| `aws_cost_optimizer.py` | Cost-waste findings across 12 AWS services: low-CPU/stopped EC2, low-CPU/oversized-node-group EKS clusters, gp2 volumes, unattached EBS, unassociated EIPs, old snapshots, stopped/low-CPU RDS, zero-invocation Lambda, S3 incomplete multipart uploads, CloudWatch log groups without retention, CE rightsizing recommendations | `boto3` (EC2/RDS/Lambda/S3/Logs/CW/CE), `datetime`, `argparse`, `json` |
 | `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
 | `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
 | `release_notes.py` | Generate a PDF release-notes report between two git tags with categorized commits and charts (requires `matplotlib` & `reportlab`) | `matplotlib`, `reportlab`, `subprocess`, `argparse`, `dataclasses` |
