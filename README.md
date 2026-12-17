@@ -43,6 +43,10 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   │   ├── ec2-deploy.sh          # manual S3+SSM deploy to EC2
 │   │   ├── aws-cost-report.sh     # AWS Cost Explorer spend report
 │   │   ├── aws-cost-optimization.sh # cost-waste findings (aws cli)
+│   │   ├── preflight.sh           # toolchain + AWS creds + cluster checks
+│   │   ├── docker-cleanup.sh      # docker system prune (dry-run default)
+│   │   ├── wait-for.sh            # wait on rollout/pod/http endpoint
+│   │   ├── argocd-sync.sh         # argocd app sync + health wait
 │   │   └── backup-postgres.sh     # pg_dump -> S3 with retention
 │   └── python/                    # Python scripts (argparse, logging)
 │       ├── validate_manifests.py  # YAML/K8s manifest linter (pyyaml)
@@ -56,7 +60,12 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
 │       ├── release_notes.py       # PDF release-notes report between git tags
-│       └── requirements.txt       # Python deps (pyyaml>=6.0.4, boto3/botocore>=1.44.23, ruamel.yaml>=0.19.1)
+│       ├── k8s_top.py             # pod CPU/mem usage via kubectl top
+│       ├── aws_security_findings.py # Security Hub findings summary (boto3)
+│       ├── s3_policy_audit.py     # S3 public-exposure audit (boto3)
+│       ├── tf_plan_summary.py     # terraform plan JSON/text summarizer
+│       ├── cert_expiry.py         # TLS cert days-to-expiry checker
+│       └── requirements.txt       # Python deps (pyyaml>=6.0.4, boto3/botocore>=1.44.23, ruamel.yaml>=0.19.1, matplotlib, reportlab)
 ├── renovate.json                   # Renovate config (grouped updates per ecosystem)
 ├── backstage/                      # Backstage developer portal config + catalog
 │   ├── app-config.yaml             #   portal config (auth, catalog, techdocs)
@@ -98,6 +107,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 - **Python dependency floors**: `pyyaml>=6.0.4`, `boto3`/`botocore>=1.44.23`, `ruamel.yaml>=0.19.1` in [`scripts/python/requirements.txt`](scripts/python/requirements.txt).
 - **Container base image**: `alpine:3.20` → `alpine:3.25` in [`docker/app.Dockerfile`](docker/app.Dockerfile) (3.20 is EOL).
 - **New script**: [`scripts/python/release_notes.py`](scripts/python/release_notes.py) generates a PDF release-notes report between git tags with categorized commits and matplotlib charts (deps: `matplotlib`, `reportlab` — added to `requirements.txt`).
+- **New DevOps scripts (Dec 2026)**: bash — `preflight.sh` (toolchain/creds/cluster checks), `docker-cleanup.sh` (safe docker prune, dry-run default), `wait-for.sh` (rollout/pod/http waits), `argocd-sync.sh` (sync + health polling); python — `k8s_top.py` (pod usage), `aws_security_findings.py` (Security Hub), `s3_policy_audit.py` (public exposure), `tf_plan_summary.py` (plan JSON/text summary), `cert_expiry.py` (TLS expiry).
 
 ## Supported Stacks
 
@@ -205,6 +215,10 @@ scripts/python/requirements.txt`).
 | `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI across EC2/EBS/EIP/snapshots/RDS/S3/CloudWatch Logs: unattached volumes, gp2→gp3 candidates, unassociated EIPs, old snapshots, stopped instances, incomplete multipart uploads, log groups without retention; `--json` output |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
 | `kind-cluster.sh` | Local `kind` cluster lifecycle helper (`create`/`delete`/`status`) using [`kind/cluster.yaml`](kind/cluster.yaml) |
+| `preflight.sh` | Verify toolchain (git/docker/kubectl/aws/terraform/helm), AWS creds via `sts get-caller-identity`, and cluster reachability; `--tools-only`, `-n <ns>` |
+| `docker-cleanup.sh` | Reclaim Docker disk: stopped containers, dangling images, build cache older than `--older-than` (default 168h); dry-run by default, `--apply`, `--all-images`, `--volumes` |
+| `wait-for.sh` | Wait for `rollout`/`pod` condition/`http` endpoint with timeout + diagnostics on failure |
+| `argocd-sync.sh` | `argocd app sync` + poll until `Synced`/`Healthy`; `--prune`, `--self-heal`, `--no-wait`, `-n <ns>` |
 
 ### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
 
@@ -221,6 +235,11 @@ scripts/python/requirements.txt`).
 | `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
 | `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
 | `release_notes.py` | Generate a PDF release-notes report between two git tags with categorized commits and charts (requires `matplotlib` & `reportlab`) | `matplotlib`, `reportlab`, `subprocess`, `argparse`, `dataclasses` |
+| `k8s_top.py` | Pod CPU/memory usage from `kubectl top` sorted table; `--warn-mem PCT` flags pods near request limits | `subprocess` (kubectl), `json`, `argparse` |
+| `aws_security_findings.py` | Security Hub open findings aggregated by severity, product, resource type; `--severity`, `--format json` | `boto3` SecurityHub, `argparse`, `collections` |
+| `s3_policy_audit.py` | Audit buckets for public access block gaps, public bucket-policy statements, and public ACL grants | `boto3` S3, `argparse`, `json` |
+| `tf_plan_summary.py` | Summarize `terraform plan -json` (or `--text`) output: action counts + changed resource addresses | `json`, `re`, `argparse`, `collections` |
+| `cert_expiry.py` | TLS certificate days-to-expiry for host[:port] list; warns below `--warn-days`, `--format json` | `ssl`, `socket`, `argparse`, `json` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks
