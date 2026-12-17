@@ -55,6 +55,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── aws_cost_optimizer.py  # cost findings + CE rightsizing (boto3)
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
+│       ├── release_notes.py       # PDF release-notes report between git tags
 │       └── requirements.txt       # Python deps (pyyaml>=6.0.4, boto3/botocore>=1.44.23, ruamel.yaml>=0.19.1)
 ├── renovate.json                   # Renovate config (grouped updates per ecosystem)
 ├── backstage/                      # Backstage developer portal config + catalog
@@ -96,6 +97,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 - **Docker Compose image refresh**: PostgreSQL `16-alpine` → `19-alpine`, Prometheus `v2.54.1` → `v3.17.0`, Alertmanager `v0.28.1` → `v0.35.1`, Loki `3.1.0` → `3.7.11`, Grafana `11.2.0` → `13.3.3`, Splunk `9.2.1` → `9.4.18`, Splunk UF `10.2.1` → `10.6.2.5`, OTel Collector `0.108.0` → `0.167.0` in [`docker/docker-compose.yml`](docker/docker-compose.yml).
 - **Python dependency floors**: `pyyaml>=6.0.4`, `boto3`/`botocore>=1.44.23`, `ruamel.yaml>=0.19.1` in [`scripts/python/requirements.txt`](scripts/python/requirements.txt).
 - **Container base image**: `alpine:3.20` → `alpine:3.25` in [`docker/app.Dockerfile`](docker/app.Dockerfile) (3.20 is EOL).
+- **New script**: [`scripts/python/release_notes.py`](scripts/python/release_notes.py) generates a PDF release-notes report between git tags with categorized commits and matplotlib charts (deps: `matplotlib`, `reportlab` — added to `requirements.txt`).
 
 ## Supported Stacks
 
@@ -202,6 +204,7 @@ scripts/python/requirements.txt`).
 | `aws-cost-report.sh` | Cost Explorer spend via AWS CLI (`--days`, `--granularity`, `--service`, `--format table`) |
 | `aws-cost-optimization.sh` | Cost-waste findings via AWS CLI across EC2/EBS/EIP/snapshots/RDS/S3/CloudWatch Logs: unattached volumes, gp2→gp3 candidates, unassociated EIPs, old snapshots, stopped instances, incomplete multipart uploads, log groups without retention; `--json` output |
 | `backup-postgres.sh` | `pg_dump -Fc` → S3 with configurable retention (`--keep N`) |
+| `kind-cluster.sh` | Local `kind` cluster lifecycle helper (`create`/`delete`/`status`) using [`kind/cluster.yaml`](kind/cluster.yaml) |
 
 ### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
 
@@ -217,12 +220,14 @@ scripts/python/requirements.txt`).
 | `aws_cost_optimizer.py` | Cost-waste findings across 10 AWS services: low-CPU EC2, gp2 volumes, unattached EBS, unassociated EIPs, old snapshots, stopped/low-CPU RDS, zero-invocation Lambda, S3 incomplete multipart uploads, CloudWatch log groups without retention, CE rightsizing recommendations | `boto3` (EC2/RDS/Lambda/S3/Logs/CW/CE), `datetime`, `argparse`, `json` |
 | `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
 | `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
+| `release_notes.py` | Generate a PDF release-notes report between two git tags with categorized commits and charts (requires `matplotlib` & `reportlab`) | `matplotlib`, `reportlab`, `subprocess`, `argparse`, `dataclasses` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks
 make validate-yaml                        # lint all YAML
 ./scripts/python/splunk_hec_shipper.py --file app.log \
     --hec-url https://splunk:8088 --hec-token $TOKEN
+python3 scripts/python/release_notes.py v1.2.0 --output release-notes.pdf
 ```
 
 ## Splunk Log Management (`monitoring/splunk/`)

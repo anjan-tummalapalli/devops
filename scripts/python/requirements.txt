@@ -6,6 +6,7 @@
 #             cw_logs_insights.py, ec2_ssm_run.py,
 #             aws_cost_optimizer.py
 #   botocore— shared by all boto3-based scripts (exceptions/session)
+#   matplotlib, reportlab — release_notes.py (PDF charts/report)
 #
 # All other imports in scripts/*.py are Python standard library
 # (argparse, json, logging, pathlib, smtplib, urllib, datetime, etc.)
@@ -15,3 +16,5 @@ pyyaml>=6.0.4,<7
 boto3>=1.44.23,<2
 botocore>=1.44.23,<2
 ruamel.yaml>=0.19.1,<1
+matplotlib>=3.9,<4
+reportlab>=4,<6
