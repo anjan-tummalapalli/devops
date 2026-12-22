@@ -48,6 +48,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   │   ├── wait-for.sh            # wait on rollout/pod/http endpoint
 │   │   ├── argocd-sync.sh         # argocd app sync + health wait
 │   │   ├── sign-image.sh          # cosign sign/verify (key or keyless)
+│   │   ├── istio-mesh.sh          # istioctl lifecycle: install/inject/status/dashboard
 │   │   └── backup-postgres.sh     # pg_dump -> S3 with retention
 │   └── python/                    # Python scripts (argparse, logging)
 │       ├── validate_manifests.py  # YAML/K8s manifest linter (pyyaml)
@@ -68,6 +69,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── s3_policy_audit.py     # S3 public-exposure audit (boto3)
 │       ├── tf_plan_summary.py     # terraform plan JSON/text summarizer
 │       ├── cert_expiry.py         # TLS cert days-to-expiry checker
+│       ├── istio_mesh_status.py   # mesh coverage: istiod, injection, sidecars
 │       └── requirements.txt       # Python deps (pyyaml>=6.0.4, boto3/botocore>=1.44.23, ruamel.yaml>=0.19.1, matplotlib, reportlab)
 ├── renovate.json                   # Renovate config (grouped updates per ecosystem)
 ├── backstage/                      # Backstage developer portal config + catalog
@@ -107,6 +109,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 
 ## Recent Updates
 
+- **Istio scenario tooling (Dec 2026)**: `scripts/bash/istio-mesh.sh` (install/inject/uninject/analyze/verify/dashboard/uninstall), `scripts/python/istio_mesh_status.py` (istiod health + sidecar coverage), and `k8s/addons/istio/authorization-policy.yaml` zero-trust example (ALLOW ingress-gateway + same-namespace SA principals).
 - **Observability gaps closed (Dec 2026)**: added **Tempo** `2.10.11` trace backend (OTel collector now exports traces via OTLP → Tempo; Grafana Tempo datasource provisioned), **blackbox-exporter** `v0.30.0` with `http_2xx` probes of `/healthz` + `/readyz`, and [`slo-rules.yml`](monitoring/slo-rules.yml) — 99.9% availability recording rules + fast/slow error-budget burn alerts.
 - **AWS provider 6.x upgrade (Dec 2026)**: `hashicorp/aws` bumped `~> 5.0` → `~> 6.75`; modules refreshed to provider-6-compatible majors — EKS `~> 21.0` (renamed `name`/`kubernetes_version`/`endpoint_public_access` args), EC2 instance `~> 6.0` (`root_block_device` is now an object), ECR `~> 3.2`, ACM `~> 6.3`, Secrets Manager `~> 2.2`, RDS `~> 7.2` (`password` → write-only `password_wo`). Terraform `>= 1.11` required; Atlantis pinned to `v1.14.9`.
 - **Remaining Terraform module majors (Dec 2026)**: all modules now on latest majors — VPC `~> 6.0`, S3 bucket `~> 5.0`, Route53 `~> 6.0` (zones+records merged into one module), ALB `~> 10.0`, SNS `~> 7.0`, SQS `~> 5.0`, DynamoDB `~> 5.0`, Lambda `~> 8.0`, EFS `~> 2.0`, IAM `~> 6.0` (`iam-assumable-role` → `iam-role` with `trust_policy_permissions`), SSM Parameter `~> 2.0`, CloudWatch `~> 6.0`. `terraform fmt` clean; `terraform validate` passes.
@@ -170,7 +173,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | **Renovate** | [`renovate.json`](renovate.json), [`.github/workflows/renovate.yml`](.github/workflows/renovate.yml) | Weekly scheduled dependency updates with per-ecosystem grouping (Actions, Docker, Terraform, Python) and SHA pinning for Actions; replaces Dependabot — set `RENOVATE_TOKEN` secret for full CI on Renovate PRs |
 | **Backstage (IDP)** | [`backstage/app-config.yaml`](backstage/app-config.yaml), [`backstage/catalog-info.yaml`](backstage/catalog-info.yaml) | Developer portal config (auth/catalog/techdocs stubs) + Software Catalog entities describing this repo's Component and API |
 | **k6 (Load Testing)** | [`tests/load/k6-smoke-test.js`](tests/load/k6-smoke-test.js) | Automated smoke & ramp-up load test validating `/healthz` latency (`p95 < 500ms`) and error rate (`< 1%`) |
-| **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates, wired to `deploy-flagger-canary` CI job), Istio (Gateway/VirtualService/DestinationRule), Velero (backup Helm values), OpenCost (cost allocation Helm values) |
+| **Kubernetes Add-ons** | [`k8s/addons/`](k8s/addons/) | Example configs for cert-manager (Let's Encrypt issuer + cert), external-dns (Helm values), KEDA (ScaledObject + triggers), Flagger (canary + analysis templates, wired to `deploy-flagger-canary` CI job), Istio (Gateway/VirtualService/DestinationRule + AuthorizationPolicy zero-trust example; `scripts/bash/istio-mesh.sh` lifecycle helper and `scripts/python/istio_mesh_status.py` coverage report), Velero (backup Helm values), OpenCost (cost allocation Helm values) |
 | **Local Dev Tooling** | [`Makefile`](Makefile), [`.editorconfig`](.editorconfig), [`config/.env.example`](config/.env.example), [`.envrc`](.envrc), [`k8s/skaffold.yaml`](k8s/skaffold.yaml), [`kind/cluster.yaml`](kind/cluster.yaml), [`scripts/`](scripts/) | `make up/down/test/k8s-apply/health/validate-yaml`, Skaffold dev loop, kind cluster lifecycle, direnv env loading |
 | **Automation Scripts** | [`scripts/`](scripts/) | Bash: health checks, k8s dry-run validation, AWS OIDC bootstrap, manual EC2 SSM deploy, Postgres backup to S3. Python: YAML manifest linter, SMTP failure notifier, Splunk HEC log shipper — see the [Scripts](#automation-scripts) section |
 | **IaC Extras** | [`opentofu/atlantis.yaml`](opentofu/atlantis.yaml), [`ansible/`](ansible/), [`packer/app.pkr.hcl`](packer/app.pkr.hcl) | Atlantis PR-driven Terraform automation, Ansible EC2 provisioning playbook, Packer AMI build (AL2023 + Docker + Node.js). `opentofu/terraform/` is also OpenTofu-compatible (`tofu init/plan/apply`) |
@@ -227,6 +230,7 @@ scripts/python/requirements.txt`).
 | `wait-for.sh` | Wait for `rollout`/`pod` condition/`http` endpoint with timeout + diagnostics on failure |
 | `argocd-sync.sh` | `argocd app sync` + poll until `Synced`/`Healthy`; `--prune`, `--self-heal`, `--no-wait`, `-n <ns>` |
 | `sign-image.sh` | Sign/verify container images with cosign — keyless (Sigstore Fulcio, default) or `--key`; `-i` identity regexp for verify |
+| `istio-mesh.sh` | Istio lifecycle via istioctl/kubectl: `install` (profile/revision), `status`, `inject`/`uninject <ns>`, `analyze`, `verify <ns>` (proxy-status), `dashboard`, `uninstall` (confirmed) |
 
 ### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
 
@@ -250,6 +254,7 @@ scripts/python/requirements.txt`).
 | `s3_policy_audit.py` | Audit buckets for public access block gaps, public bucket-policy statements, and public ACL grants | `boto3` S3, `argparse`, `json` |
 | `tf_plan_summary.py` | Summarize `terraform plan -json` (or `--text`) output: action counts + changed resource addresses | `json`, `re`, `argparse`, `collections` |
 | `cert_expiry.py` | TLS certificate days-to-expiry for host[:port] list; warns below `--warn-days`, `--format json` | `ssl`, `socket`, `argparse`, `json` |
+| `istio_mesh_status.py` | Istio mesh coverage report: istiod health, per-namespace injection labels, pod sidecar coverage via kubectl; `--namespace`, `--context`, `--format json` | `subprocess` (kubectl), `json`, `argparse` |
 
 ```bash
 make health ARGS="-h localhost -p 8080"   # health checks

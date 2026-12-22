@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# Istio AuthorizationPolicy — zero-trust example for the mesh scenario.
+#
+# Requires sidecar mTLS (STRICT or PERMISSIVE) — enforced automatically once
+# istio-proxy sidecars are injected. Applies to the "my-app" namespace.
+#
+# Tunable items:
+#   action: ALLOW | DENY | AUDIT
+#   rules[].from.source.principals — SPIFFE IDs (cluster.local/ns/.../sa/...)
+#   rules[].to.operation — paths/methods/ports allowed
+# ---------------------------------------------------------------------------
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: my-app-ingress-only
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: my-app
+  action: ALLOW
+  rules:
+    # Allow traffic from the ingress gateway only
+    - from:
+        - source:
+            principals:
+              - >-
+                cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account
+      to:
+        - operation:
+            paths: ["/healthz", "/readyz", "/metrics", "/api/*"]
+            methods: ["GET", "POST", "PUT", "DELETE"]
+            ports: ["8080"]
+    # Allow in-mesh service-to-service calls from same namespace SAs
+    - from:
+        - source:
+            namespaces: ["default"]
+      to:
+        - operation:
+            ports: ["8080"]
+# Note: with an ALLOW policy present, any traffic not matching a rule is
+# denied by default — no explicit DENY policy needed (and a DENY-all would
+# override the ALLOW rules above since DENY is evaluated first).
