@@ -1,0 +1,19 @@
+# Blackbox exporter probe modules.
+# Referenced from prometheus.yml scrape job "blackbox-http".
+
+modules:
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      valid_status_codes: [] # default: any 2xx
+      follow_redirects: true
+      preferred_ip_protocol: ip4
+
+  http_post_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      method: POST
+      follow_redirects: true
+      preferred_ip_protocol: ip4

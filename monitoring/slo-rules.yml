@@ -1,0 +1,47 @@
+# SLO recording rules + error-budget burn alerts.
+#
+# Target: 99.9% availability measured by blackbox probe_success.
+# Loaded alongside alert-rules.yml via prometheus.yml rule_files.
+
+groups:
+  - name: my-app-slo
+    rules:
+      # Rolling availability ratios used by dashboards and burn alerts
+      - record: slo:availability:ratio_1h
+        expr: avg_over_time(probe_success{job="blackbox-http"}[1h])
+
+      - record: slo:availability:ratio_6h
+        expr: avg_over_time(probe_success{job="blackbox-http"}[6h])
+
+      # Burn rate = observed error ratio / allowed error ratio (0.1%)
+      - record: slo:error_budget:burn_rate_1h
+        expr: |
+          (1 - slo:availability:ratio_1h) / 0.001
+
+      - record: slo:error_budget:burn_rate_6h
+        expr: |
+          (1 - slo:availability:ratio_6h) / 0.001
+
+      # Fast burn: >14.4x budget burn for 1h+ exhausts 30d budget in ~2d
+      - alert: SLOBudgetFastBurn
+        expr: slo:error_budget:burn_rate_1h > 14.4
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SLO fast burn on {{ $labels.instance }}"
+          description: >-
+            Error budget burning at {{ $value | humanize }}x the
+            99.9% target rate — investigate immediately.
+
+      # Slow burn: >6x budget burn sustained for 6h
+      - alert: SLOBudgetSlowBurn
+        expr: slo:error_budget:burn_rate_6h > 6
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SLO slow burn on {{ $labels.instance }}"
+          description: >-
+            Error budget burning at {{ $value | humanize }}x the
+            99.9% target rate over 6h.

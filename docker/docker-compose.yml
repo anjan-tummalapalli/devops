@@ -46,6 +46,7 @@ services:
     volumes:
       - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - ../monitoring/slo-rules.yml:/etc/prometheus/slo-rules.yml:ro
     restart: unless-stopped
 
   loki:
@@ -86,6 +87,7 @@ services:
     depends_on:
       - prometheus
       - loki
+      - tempo
     restart: unless-stopped
 
   splunk:
@@ -118,6 +120,25 @@ services:
       - splunk
     restart: unless-stopped
 
+  tempo:
+    image: grafana/tempo:2.10.11
+    container_name: my-app-tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports:
+      - "127.0.0.1:3200:3200"   # query API (Grafana datasource)
+    volumes:
+      - ../monitoring/tempo-config.yaml:/etc/tempo.yaml:ro
+      - tempodata:/var/tempo
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.30.0
+    container_name: my-app-blackbox
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
+    volumes:
+      - ../monitoring/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    restart: unless-stopped
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.167.0
     container_name: my-app-otel
@@ -137,3 +158,4 @@ volumes:
   applogs:
   lokidata:
   alertmanagerdata:
+  tempodata:

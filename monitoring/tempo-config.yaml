@@ -1,0 +1,23 @@
+# Tempo — local trace store for the OTel collector.
+# Receives OTLP on 4317/4318, serves the query API on 3200
+# (used by the Grafana Tempo datasource).
+
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/traces

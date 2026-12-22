@@ -27,7 +27,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 ├── docker/                        # Container assets
 │   ├── app.Dockerfile             # Hardened non-root container build
 │   ├── app.Dockerfile.dockerignore
-│   └── docker-compose.yml         # App, PostgreSQL 19, Prometheus, Loki, Grafana, OTel, Splunk + UF
+│   └── docker-compose.yml         # App, PostgreSQL 19, Prometheus, Loki, Grafana, Tempo, Blackbox, OTel, Splunk + UF
 ├── sonar/sonar-project.properties # SonarCloud / SonarQube configuration
 ├── kind/cluster.yaml              # Local kind cluster config
 ├── scripts/                       # Automation scripts
@@ -84,13 +84,16 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │                                   #   (NOTE: Atlantis requires this file at repo root)
 ├── ansible/                       # Ansible inventory example + EC2 provisioning playbook
 ├── packer/app.pkr.hcl             # Packer AMI build (AL2023 + Docker + Node.js)
-├── monitoring/                      # Prometheus, alerts, Alertmanager, Grafana, Loki, OTel, Splunk
-│   ├── prometheus.yml               #   scrape config + alerting -> alertmanager:9093
+├── monitoring/                      # Prometheus, alerts, Alertmanager, Grafana, Loki, Tempo, Blackbox, OTel, Splunk
+│   ├── prometheus.yml               #   scrape config (app + blackbox probes) + alerting -> alertmanager:9093
 │   ├── alert-rules.yml              #   Prometheus alert rules (AppInstanceDown, HighMemoryUsage)
+│   ├── slo-rules.yml                #   SLO recording rules + error-budget burn alerts
 │   ├── alertmanager.yml             #   alert routing (critical/warning receivers)
 │   ├── loki-config.yaml             #   Loki single-binary config (30d retention)
-│   ├── grafana/provisioning/        #   datasource provisioning (Prometheus + Loki)
-│   ├── otel-collector-config.yaml   #   OTLP collector config
+│   ├── tempo-config.yaml            #   Tempo trace store (OTLP 4317/4318, query :3200)
+│   ├── blackbox.yml                 #   blackbox-exporter probe modules
+│   ├── grafana/provisioning/        #   datasource provisioning (Prometheus + Loki + Tempo)
+│   ├── otel-collector-config.yaml   #   OTLP collector config (traces -> Tempo)
 │   └── splunk/                      #   Splunk indexes/props/inputs/outputs conf
 └── tests/load/k6-smoke-test.js      # k6 smoke & load test
 ```
@@ -104,6 +107,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 
 ## Recent Updates
 
+- **Observability gaps closed (Dec 2026)**: added **Tempo** `2.10.11` trace backend (OTel collector now exports traces via OTLP → Tempo; Grafana Tempo datasource provisioned), **blackbox-exporter** `v0.30.0` with `http_2xx` probes of `/healthz` + `/readyz`, and [`slo-rules.yml`](monitoring/slo-rules.yml) — 99.9% availability recording rules + fast/slow error-budget burn alerts.
 - **AWS provider 6.x upgrade (Dec 2026)**: `hashicorp/aws` bumped `~> 5.0` → `~> 6.75`; modules refreshed to provider-6-compatible majors — EKS `~> 21.0` (renamed `name`/`kubernetes_version`/`endpoint_public_access` args), EC2 instance `~> 6.0` (`root_block_device` is now an object), ECR `~> 3.2`, ACM `~> 6.3`, Secrets Manager `~> 2.2`, RDS `~> 7.2` (`password` → write-only `password_wo`). Terraform `>= 1.11` required; Atlantis pinned to `v1.14.9`.
 - **Remaining Terraform module majors (Dec 2026)**: all modules now on latest majors — VPC `~> 6.0`, S3 bucket `~> 5.0`, Route53 `~> 6.0` (zones+records merged into one module), ALB `~> 10.0`, SNS `~> 7.0`, SQS `~> 5.0`, DynamoDB `~> 5.0`, Lambda `~> 8.0`, EFS `~> 2.0`, IAM `~> 6.0` (`iam-assumable-role` → `iam-role` with `trust_policy_permissions`), SSM Parameter `~> 2.0`, CloudWatch `~> 6.0`. `terraform fmt` clean; `terraform validate` passes.
 - **Docker Compose image refresh**: PostgreSQL `16-alpine` → `19-alpine`, Prometheus `v2.54.1` → `v3.17.0`, Alertmanager `v0.28.1` → `v0.35.1`, Loki `3.1.0` → `3.7.11`, Grafana `11.2.0` → `13.3.3`, Splunk `9.2.1` → `9.4.18`, Splunk UF `10.2.1` → `10.6.2.5`, OTel Collector `0.108.0` → `0.167.0` in [`docker/docker-compose.yml`](docker/docker-compose.yml).
@@ -153,14 +157,14 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 | --- | --- | --- |
 | **GitHub Actions (CI/CD)** | [`.github/workflows/CI-CD pipeline.yml`](.github/workflows/CI-CD%20pipeline.yml) | Platform-independent polyglot CI/CD pipeline (`ubuntu-latest` & `windows-latest`), ECR + GHCR push, EKS/ECS/EC2 deploy, CI gate, and failure email alerts. Least-privilege `GITHUB_TOKEN`: `contents: read` workflow-wide, `id-token: write` only on AWS deploy jobs, `packages: write` only on the GHCR publish job |
 | **Docker** | [`docker/app.Dockerfile`](docker/app.Dockerfile), [`docker/app.Dockerfile.dockerignore`](docker/app.Dockerfile.dockerignore) | Hardened non-root (`UID 10001`) container build on `alpine:3.25`, exposing port `8080` with `/healthz` `HEALTHCHECK` |
-| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 19, Prometheus + Alertmanager, Grafana, Loki, OpenTelemetry Collector, and Splunk indexer + Universal Forwarder. Internal service ports bind to `127.0.0.1`; credentials are env-overridable |
+| **Docker Compose** | [`docker/docker-compose.yml`](docker/docker-compose.yml) | Local development stack running the app, PostgreSQL 19, Prometheus + Alertmanager, Grafana, Loki, Tempo (traces), Blackbox exporter (uptime probes), OpenTelemetry Collector, and Splunk indexer + Universal Forwarder. Internal service ports bind to `127.0.0.1`; credentials are env-overridable |
 | **Kubernetes (`kubectl`)** | [`k8s/`](k8s/) | Production EKS manifests (RBAC/IRSA, ConfigMap/Secret, hardened Deployment, Service, ALB Ingress, HPA, PDB, NetworkPolicy) |
 | **Argo CD (GitOps)** | [`gitops/argocd-application.yaml`](gitops/argocd-application.yaml) | Declarative GitOps `Application` syncing [`k8s/`](k8s/) to EKS with automated prune & self-heal |
 | **Terraform (IaC)** | [`opentofu/terraform/main.tf`](opentofu/terraform/main.tf), [`addons.tf`](opentofu/terraform/addons.tf), [`variables.tf`](opentofu/terraform/variables.tf), [`outputs.tf`](opentofu/terraform/outputs.tf) | Provisions AWS VPC, Amazon ECR (`terraform-aws-modules/ecr ~> 3.2`), Amazon EKS (`terraform-aws-modules/eks ~> 21.0`), Amazon S3 (`terraform-aws-modules/s3-bucket ~> 5.0`), SSM-managed EC2 (`terraform-aws-modules/ec2-instance ~> 6.0`) on `hashicorp/aws ~> 6.75` (Terraform `>= 1.11`), plus opt-in ACM (`~> 6.3`)/Route53/Secrets Manager (`~> 2.2`)/ALB/CloudWatch/RDS (`~> 7.2`)/Backup/SNS/SQS/DynamoDB/ElastiCache/Lambda/EFS/IAM/SSM addons |
 | **Helm** | [`helm/my-app/Chart.yaml`](helm/my-app/Chart.yaml), [`helm/my-app/values.yaml`](helm/my-app/values.yaml) | Parameterized Helm v2 chart metadata and values for multi-environment EKS deployments |
 | **Kyverno (Policy)** | [`policies/kyverno-policies.yaml`](policies/kyverno-policies.yaml) | Admission `ClusterPolicy` enforcing non-root containers and CPU/memory requests & limits |
 | **External Secrets Operator** | [`policies/external-secrets.yaml`](policies/external-secrets.yaml) | `SecretStore` & `ExternalSecret` syncing secrets from AWS Secrets Manager into Kubernetes |
-| **Prometheus, Alertmanager, Grafana, Loki, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/alertmanager.yml`](monitoring/alertmanager.yml), [`monitoring/loki-config.yaml`](monitoring/loki-config.yaml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping, alert rules routed through Alertmanager (severity-based receivers with commented PagerDuty/Slack/SMTP examples), Grafana datasources (Prometheus + Loki), Loki log store with 30-day retention, OpenTelemetry OTLP collector, and Splunk log management (indexer + Universal Forwarder; Splunk Cloud HEC option documented) |
+| **Prometheus, Alertmanager, Grafana, Loki, Tempo, Blackbox, OTel & Splunk** | [`monitoring/prometheus.yml`](monitoring/prometheus.yml), [`monitoring/alert-rules.yml`](monitoring/alert-rules.yml), [`monitoring/slo-rules.yml`](monitoring/slo-rules.yml), [`monitoring/alertmanager.yml`](monitoring/alertmanager.yml), [`monitoring/loki-config.yaml`](monitoring/loki-config.yaml), [`monitoring/tempo-config.yaml`](monitoring/tempo-config.yaml), [`monitoring/blackbox.yml`](monitoring/blackbox.yml), [`monitoring/grafana/provisioning/datasources/datasource.yml`](monitoring/grafana/provisioning/datasources/datasource.yml), [`monitoring/otel-collector-config.yaml`](monitoring/otel-collector-config.yaml), [`monitoring/splunk/`](monitoring/splunk/) | Full observability stack: metrics scraping, blackbox uptime probes (`/healthz`, `/readyz`), SLO recording rules + error-budget burn alerts, alert rules routed through Alertmanager (severity-based receivers with commented PagerDuty/Slack/SMTP examples), Grafana datasources (Prometheus + Loki + Tempo), Loki log store with 30-day retention, OpenTelemetry OTLP collector shipping traces to Tempo, and Splunk log management (indexer + Universal Forwarder; Splunk Cloud HEC option documented) |
 | **Security, SAST & IaC Lint** | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml), [`trivy/.trivyignore`](trivy/.trivyignore), [`sonar/sonar-project.properties`](sonar/sonar-project.properties) | Hadolint (Dockerfile), Trivy (vuln/misconfig/secret), Gitleaks (secret scanning), `dependency-review-action` (blocks PRs adding high/critical vulns), TFLint & Checkov (Terraform), plus SonarQube/SonarCloud config |
 | **pre-commit** | [`.pre-commit-config.yaml`](.pre-commit-config.yaml) | Local pre-commit hooks for YAML lint, Gitleaks, Terraform fmt/TFLint, and Hadolint |
 | **Renovate** | [`renovate.json`](renovate.json), [`.github/workflows/renovate.yml`](.github/workflows/renovate.yml) | Weekly scheduled dependency updates with per-ecosystem grouping (Actions, Docker, Terraform, Python) and SHA pinning for Actions; replaces Dependabot — set `RENOVATE_TOKEN` secret for full CI on Renovate PRs |
@@ -177,7 +181,7 @@ This repository includes an end-to-end DevOps toolchain covering CI/CD, containe
 Quick start for working on this repo locally:
 
 ```bash
-# Full local stack (app + postgres + prometheus/grafana/loki + otel + splunk)
+# Full local stack (app + postgres + prometheus/grafana/loki/tempo + otel + splunk)
 make up            # or: docker compose -f docker/docker-compose.yml up -d
 make logs          # tail logs
 make test          # k6 smoke test (requires k6 installed)
@@ -194,7 +198,7 @@ make fmt           # terraform fmt
 
 Optional tooling: `direnv allow` auto-loads `.env` (copy `config/.env.example` to `.env` first), `skaffold` enables `skaffold dev` live reload, and `kind` powers the local cluster used by `scripts/bash/kind-cluster.sh`.
 
-> **Security note:** in `docker-compose.yml`, only the app port (`8080`) is published on all interfaces — Postgres, Grafana, Prometheus, Alertmanager, Loki, Splunk, and OTel ports bind to `127.0.0.1`. Default credentials (`postgres`/`admin`/`changeme`) are dev-only and overridable via `.env` (`POSTGRES_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `SPLUNK_PASSWORD`, `APP_DATABASE_URL`). Never expose this stack beyond localhost without changing them.
+> **Security note:** in `docker-compose.yml`, only the app port (`8080`) is published on all interfaces — Postgres, Grafana, Prometheus, Alertmanager, Loki, Tempo, Splunk, and OTel ports bind to `127.0.0.1`. Default credentials (`postgres`/`admin`/`changeme`) are dev-only and overridable via `.env` (`POSTGRES_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `SPLUNK_PASSWORD`, `APP_DATABASE_URL`). Never expose this stack beyond localhost without changing them.
 
 ## Automation Scripts
 
