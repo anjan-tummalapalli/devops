@@ -60,6 +60,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── aws_cost_optimizer.py  # cost findings + CE rightsizing (boto3)
 │       ├── yaml_edit.py           # get/set/delete YAML via dot-paths
 │       ├── k8s_edit.py            # read/patch live K8s objects (kubectl)
+│       ├── k8s_manifest.py        # scaffold K8s manifests (pyyaml)
 │       ├── release_notes.py       # PDF release-notes report between git tags
 │       ├── k8s_top.py             # pod CPU/mem usage via kubectl top
 │       ├── aws_security_findings.py # Security Hub findings summary (boto3)
@@ -236,6 +237,7 @@ scripts/python/requirements.txt`).
 | `aws_cost_optimizer.py` | Cost-waste findings across 12 AWS services: low-CPU/stopped EC2, low-CPU/oversized-node-group EKS clusters, gp2 volumes, unattached EBS, unassociated EIPs, old snapshots, stopped/low-CPU RDS, zero-invocation Lambda, S3 incomplete multipart uploads, CloudWatch log groups without retention, CE rightsizing recommendations | `boto3` (EC2/RDS/Lambda/S3/Logs/CW/CE), `datetime`, `argparse`, `json` |
 | `yaml_edit.py` | Edit YAML files in place: `get`/`set`/`delete`/`keys`/`docs` via dot-paths (`spec.template.spec.containers.0.image`); preserves comments via ruamel.yaml round-trip; `-` for stdin/stdout | `ruamel.yaml`, `argparse`, `pathlib` |
 | `k8s_edit.py` | Read & modify **live** K8s objects: `get`/`set`/`delete`/`yaml`/`apply`/`delete-resource` via `kubectl patch --type=json`; `--dry-run`, `-n`, `--context` | `subprocess` (kubectl), `json`, `argparse`, `shutil` |
+| `k8s_manifest.py` | Scaffold K8s manifests in repo style (app.kubernetes.io labels, probes, securityContext): `deployment`/`service`/`configmap`/`secret`/`ingress`/`hpa`/`pdb`, or `bundle` for a full set | `yaml` (PyYAML), `argparse` |
 | `release_notes.py` | Generate a PDF release-notes report between two git tags with categorized commits and charts (requires `matplotlib` & `reportlab`) | `matplotlib`, `reportlab`, `subprocess`, `argparse`, `dataclasses` |
 | `k8s_top.py` | Pod CPU/memory usage from `kubectl top` sorted table; `--warn-mem PCT` flags pods near request limits | `subprocess` (kubectl), `json`, `argparse` |
 | `aws_security_findings.py` | Security Hub open findings aggregated by severity, product, resource type; `--severity`, `--format json` | `boto3` SecurityHub, `argparse`, `collections` |
