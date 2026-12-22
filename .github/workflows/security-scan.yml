@@ -58,6 +58,26 @@ jobs:
         with:
           fail-on-severity: high
 
+  sbom:
+    name: Generate SBOM (Syft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate SPDX SBOM for repository
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-spdx-json
+          path: sbom.spdx.json
+          retention-days: 30
+
   terraform-lint:
     name: Terraform Lint & Compliance (TFLint + Checkov)
     runs-on: ubuntu-latest

@@ -47,6 +47,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │   │   ├── docker-cleanup.sh      # docker system prune (dry-run default)
 │   │   ├── wait-for.sh            # wait on rollout/pod/http endpoint
 │   │   ├── argocd-sync.sh         # argocd app sync + health wait
+│   │   ├── sign-image.sh          # cosign sign/verify (key or keyless)
 │   │   └── backup-postgres.sh     # pg_dump -> S3 with retention
 │   └── python/                    # Python scripts (argparse, logging)
 │       ├── validate_manifests.py  # YAML/K8s manifest linter (pyyaml)
@@ -63,7 +64,7 @@ A **platform-independent** GitHub Actions CI/CD workflow ([`.github/workflows/CI
 │       ├── k8s_manifest.py        # scaffold K8s manifests (pyyaml)
 │       ├── release_notes.py       # PDF release-notes report between git tags
 │       ├── k8s_top.py             # pod CPU/mem usage via kubectl top
-│       ├── aws_security_findings.py # Security Hub findings summary (boto3)
+│       ├── aws_security_findings.py # security findings: Security Hub/GuardDuty/Inspector/TA
 │       ├── s3_policy_audit.py     # S3 public-exposure audit (boto3)
 │       ├── tf_plan_summary.py     # terraform plan JSON/text summarizer
 │       ├── cert_expiry.py         # TLS cert days-to-expiry checker
@@ -221,6 +222,7 @@ scripts/python/requirements.txt`).
 | `docker-cleanup.sh` | Reclaim Docker disk: stopped containers, dangling images, build cache older than `--older-than` (default 168h); dry-run by default, `--apply`, `--all-images`, `--volumes` |
 | `wait-for.sh` | Wait for `rollout`/`pod` condition/`http` endpoint with timeout + diagnostics on failure |
 | `argocd-sync.sh` | `argocd app sync` + poll until `Synced`/`Healthy`; `--prune`, `--self-heal`, `--no-wait`, `-n <ns>` |
+| `sign-image.sh` | Sign/verify container images with cosign — keyless (Sigstore Fulcio, default) or `--key`; `-i` identity regexp for verify |
 
 ### Python (`scripts/python/`, requires `pip install -r scripts/python/requirements.txt`)
 
@@ -240,7 +242,7 @@ scripts/python/requirements.txt`).
 | `k8s_manifest.py` | Scaffold K8s manifests in repo style (app.kubernetes.io labels, probes, securityContext): `deployment`/`service`/`configmap`/`secret`/`ingress`/`hpa`/`pdb`, or `bundle` for a full set | `yaml` (PyYAML), `argparse` |
 | `release_notes.py` | Generate a PDF release-notes report between two git tags with categorized commits and charts (requires `matplotlib` & `reportlab`) | `matplotlib`, `reportlab`, `subprocess`, `argparse`, `dataclasses` |
 | `k8s_top.py` | Pod CPU/memory usage from `kubectl top` sorted table; `--warn-mem PCT` flags pods near request limits | `subprocess` (kubectl), `json`, `argparse` |
-| `aws_security_findings.py` | Security Hub open findings aggregated by severity, product, resource type; `--severity`, `--format json` | `boto3` SecurityHub, `argparse`, `collections` |
+| `aws_security_findings.py` | Security findings aggregated by severity/source/product/resource across Security Hub, GuardDuty, Inspector2, and Trusted Advisor; `--sources`, `--severity`, `--format json` | `boto3`, `argparse`, `collections` |
 | `s3_policy_audit.py` | Audit buckets for public access block gaps, public bucket-policy statements, and public ACL grants | `boto3` S3, `argparse`, `json` |
 | `tf_plan_summary.py` | Summarize `terraform plan -json` (or `--text`) output: action counts + changed resource addresses | `json`, `re`, `argparse`, `collections` |
 | `cert_expiry.py` | TLS certificate days-to-expiry for host[:port] list; warns below `--warn-days`, `--format json` | `ssl`, `socket`, `argparse`, `json` |
@@ -252,6 +254,29 @@ make validate-yaml                        # lint all YAML
     --hec-url https://splunk:8088 --hec-token $TOKEN
 python3 scripts/python/release_notes.py v1.2.0 --output release-notes.pdf
 ```
+
+### Supply Chain Security
+
+- **SBOM**: the `Security & Lint Scan` workflow generates an SPDX JSON
+  SBOM of the repo via `anchore/sbom-action` (Syft) on every push/PR and
+  uploads it as the `sbom-spdx-json` artifact (30-day retention).
+- **Image signing**: [`sign-image.sh`](scripts/bash/sign-image.sh)
+  signs/verifies images with cosign — keyless via Sigstore Fulcio by
+  default, or `--key` for key-based signing:
+
+  ```bash
+  ./scripts/bash/sign-image.sh sign 123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
+  ./scripts/bash/sign-image.sh verify \
+      -i 'https://github.com/anjan-tummalapalli/*' \
+      123456789012.dkr.ecr.us-east-1.amazonaws.com/app:v1
+  ```
+
+- **Runtime verification** (optional): deploy
+  [`sigstore/policy-controller`](https://github.com/sigstore/policy-controller)
+  on EKS to enforce "only signed images run" via Kyverno-style policies.
+- **Findings**: `aws_security_findings.py --sources securityhub guardduty
+  inspector trusted-advisor` aggregates findings across all four AWS
+  security services.
 
 ## Splunk Log Management (`monitoring/splunk/`)
 
